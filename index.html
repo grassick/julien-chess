@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Julien Chess</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E♞%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <section class="play">
+    <div class="player">
+      <span class="name">Engine <small>black</small></span>
+      <span class="taken" id="taken-by-black"></span>
+    </div>
+    <div class="board-row">
+      <div class="bar" title="Who is winning"><div id="bar-white"></div></div>
+      <div id="board" role="grid" aria-label="Chess board"></div>
+    </div>
+    <div class="player">
+      <span class="name">You <small>white</small></span>
+      <span class="taken" id="taken-by-white"></span>
+    </div>
+  </section>
+
+  <aside>
+    <h1>Julien Chess</h1>
+    <p id="status" role="status"></p>
+    <div class="buttons">
+      <button id="new">New game</button>
+      <button id="undo">Undo</button>
+    </div>
+
+    <h2>Engine strength</h2>
+    <label>Looks ahead <output id="depth-text"></output>
+      <input type="range" id="depth" min="1" max="9" step="1">
+    </label>
+    <label>Thinks for up to <output id="time-text"></output>
+      <input type="range" id="time" min="0" max="6" step="1">
+    </label>
+
+    <h2>What it's thinking</h2>
+    <dl>
+      <div><dt>Score</dt><dd id="score">–</dd></div>
+      <div><dt>Looked ahead</dt><dd id="looked">–</dd></div>
+      <div><dt>Positions checked</dt><dd id="nodes">–</dd></div>
+      <div><dt>Expects</dt><dd id="line">–</dd></div>
+    </dl>
+
+    <h2>Moves</h2>
+    <ol id="moves"></ol>
+  </aside>
+</main>
+
+<dialog id="promotion" aria-label="Choose a piece for your pawn"></dialog>
+
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

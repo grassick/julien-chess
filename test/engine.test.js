@@ -1,0 +1,97 @@
+// Run with: node --test
+const test = require('node:test');
+const assert = require('node:assert');
+const engine = require('../engine.js')();
+
+// Known-correct counts of every possible move sequence, from standard test positions.
+const PERFT = [
+  [engine.START, [20, 400, 8902, 197281, 4865609]],
+  ['r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1', [48, 2039, 97862, 4085603]],
+  ['8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1', [14, 191, 2812, 43238, 674624]],
+  ['r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1', [6, 264, 9467, 422333]],
+  ['rnbq1k1r/pp1Pbppp/2p5/8/2B5/8/PPP1NnPP/RNBQK2R w KQ - 1 8', [44, 1486, 62379, 2103487]],
+  ['r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10', [46, 2079, 89890, 3894594]],
+];
+for (const [fen, counts] of PERFT)
+  test(`legal moves: ${fen}`, () => {
+    engine.setFen(fen);
+    counts.forEach((n, i) => assert.equal(engine.perft(i + 1), n));
+    assert.equal(engine.getFen().split(' ').slice(0, 3).join(' '), fen.split(' ').slice(0, 3).join(' '));
+  });
+
+test('the score is the same with the colors swapped', () => {
+  const flip = fen => {
+    const [b, s, c, , h, f] = fen.split(' ');
+    const swap = t => [...t].map(x => x === x.toUpperCase() ? x.toLowerCase() : x.toUpperCase()).join('');
+    return `${b.split('/').reverse().map(swap).join('/')} ${s === 'w' ? 'b' : 'w'} ${swap(c)} - ${h} ${f}`;
+  };
+  for (const [fen] of PERFT) {
+    engine.setFen(fen); const a = engine.evaluate();
+    engine.setFen(flip(fen)); assert.equal(engine.evaluate(), a, fen);
+  }
+});
+
+test('trades are counted correctly', () => {
+  const trade = (fen, move) => { engine.setFen(fen); return engine.tradeScore(engine.fromUci(move)); };
+  assert.equal(trade('1k1r4/1pp4p/p7/4p3/8/P5P1/1PP4P/2K1R3 w - - 0 1', 'e1e5'), 100);
+  assert.equal(trade('1k1r3q/1ppn3p/p4b2/4p3/8/P2N2P1/1PP1R1BP/2K1Q3 w - - 0 1', 'd3e5'), -220);
+});
+
+const MATES = [
+  ['6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1', 1],
+  ['r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4', 1],
+  ['r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1', 2],
+  ['3r2k1/5ppp/8/8/8/8/5PPP/6K1 b - - 0 1', -1],
+];
+for (const [fen, mate] of MATES)
+  test(`finds checkmate in ${Math.abs(mate)}: ${fen}`, () => {
+    engine.setFen(fen); engine.resetMemory();
+    assert.equal(engine.think({ timeMs: 5000 }).mate, mate);
+    assert.equal(engine.getFen(), fen);  // thinking must not disturb the board
+  });
+
+test('never grabs a protected pawn with the queen, even at depth 1', () => {
+  engine.setFen('4k3/2p5/3p4/8/8/8/3Q4/4K3 w - - 0 1');
+  assert.notEqual(engine.think({ maxDepth: 1 }).move, 'd2d6');
+});
+
+test('stops at the chosen depth', () => {
+  engine.setFen(engine.START); engine.resetMemory();
+  for (const d of [1, 2, 6]) assert.equal(engine.think({ timeMs: 60000, maxDepth: d }).depth, d);
+});
+
+test('game endings', () => {
+  const end = (fen, moves = []) => { engine.setFen(fen); for (const m of moves) assert.ok(engine.play(m), m); return engine.status(); };
+  assert.equal(end(engine.START, ['f2f3', 'e7e5', 'g2g4', 'd8h4']), 'checkmate');
+  assert.equal(end('7k/5Q2/6K1/8/8/8/8/8 b - - 0 1'), 'stalemate');
+  assert.equal(end('7k/8/6K1/8/8/8/8/6N1 b - - 0 1'), 'insufficient');
+  const dance = ['g1f3', 'g8f6', 'f3g1', 'f6g8'];
+  assert.equal(end(engine.START, dance), 'playing');
+  assert.equal(end(engine.START, [...dance, ...dance]), 'repetition');
+  assert.equal(end('7k/8/6K1/8/8/8/8/R7 w - - 99 80', ['a1a2']), 'fifty');
+});
+
+test('move names', () => {
+  const name = (fen, move) => { engine.setFen(fen); return engine.san(engine.fromUci(move)); };
+  assert.equal(name('4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1', 'e1c1'), 'O-O-O');
+  assert.equal(name('4k3/8/8/8/8/4K3/8/R6R w - - 0 1', 'a1d1'), 'Rad1');
+  assert.equal(name('8/P6k/8/8/8/8/8/K7 w - - 0 1', 'a7a8q'), 'a8=Q');
+  assert.equal(name('k7/8/8/3pP3/8/8/8/K7 w - d6 0 1', 'e5d6'), 'exd6');
+});
+
+test('looking further ahead is stronger, even at low depths', () => {
+  const engines = [engine, require('../engine.js')()];
+  const openings = ['e2e4 e7e5', 'd2d4 d7d5', 'e2e4 c7c5', 'd2d4 g8f6', 'c2c4 e7e5', 'g1f3 d7d5', 'e2e4 e7e6', 'e2e4 c7c6', 'b1c3 d7d5', 'f2f4 d7d5'];
+  let points = 0;
+  for (const opening of openings)
+    for (const deepSide of ['w', 'b']) {
+      for (const e of engines) { e.resetMemory(); e.setFen(e.START); opening.split(' ').forEach(e.play); }
+      for (let n = 0; engine.status() === 'playing' && n < 300; n++) {
+        const deep = engine.turn() === deepSide;
+        const { move } = engines[deep ? 0 : 1].think({ timeMs: 60000, maxDepth: deep ? 3 : 1 });
+        engines.forEach(e => e.play(move));
+      }
+      points += engine.status() !== 'checkmate' ? 0.5 : engine.turn() === deepSide ? 0 : 1;
+    }
+  assert.ok(points >= 14, `depth 3 scored only ${points} out of 20 against depth 1`);
+});
