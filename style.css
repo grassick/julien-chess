@@ -134,6 +134,7 @@ progress { width: 100%; margin-top: .5rem; accent-color: var(--accent); }
 #summary th { font-weight: 400; text-align: left; padding: .15rem 0; }
 #summary th[scope=col], #summary td { text-align: right; width: 3.5rem; }
 #summary th[scope=col] { color: var(--muted); }
+#summary .accuracy > * { padding-bottom: .4rem; font-size: 1.1rem; font-weight: 600; }
 #summary .chip { margin: 0 .3rem 0 0; }
 
 input[type=range] { width: 100%; accent-color: var(--accent); display: block; margin-top: .3rem; }

@@ -239,7 +239,12 @@ const review = (() => {
     drawGraph();
     const verdicts = game.moves.map((_, i) => [mover(i), judge(i)?.label?.kind]);
     const count = (color, kind) => verdicts.filter(([c, k]) => c === color && k === kind).length;
+    // Only the moves that were checked: more can have been added at the end since.
+    const checked = game.infos.slice(0, -1).map((_, i) => judge(i));
+    const accuracy = gameAccuracy(game.infos.map(whiteChance), checked.map(v => v.best ? 0 : v.loss), firstTurn());
+    const percent = a => a === null ? '–' : `${Math.round(a)}%`;
     $('summary').innerHTML = '<tr><td></td><th scope="col">White</th><th scope="col">Black</th></tr>' +
+      `<tr class="accuracy"><th scope="row">Accuracy</th><td>${percent(accuracy.w)}</td><td>${percent(accuracy.b)}</td></tr>` +
       [['Inaccurate', 'inaccuracy', '?!'], ['Mistakes', 'mistake', '?'], ['Blunders', 'blunder', '??']].map(([title, kind, mark]) =>
         `<tr><th scope="row"><b class="chip ${kind}">${mark}</b> ${title}</th><td>${count('w', kind)}</td><td>${count('b', kind)}</td></tr>`).join('');
   }
