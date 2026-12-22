@@ -306,6 +306,25 @@ function createEngine() {
     return true;
   }
 
+  /** What is wrong with a position someone typed or set up ('' if it can be played). */
+  function problemWith(fen) {
+    const [placement = '', turn = '', , ep = '-'] = fen.trim().split(/\s+/), rows = placement.split('/');
+    const size = row => [...row].reduce((n, ch) => n + (+ch || 1), 0);
+    if (rows.length !== 8 || !rows.every(row => /^[1-8pnbrqkPNBRQK]+$/.test(row) && size(row) === 8)) return 'That is not a valid position.';
+    if (!/^[wb]$/.test(turn) || !/^(-|[a-h][36])$/.test(ep)) return 'That is not a valid position.';
+    for (const [name, letters] of [['White', 'PNBRQK'], ['Black', 'pnbrqk']]) {
+      const pieces = [...placement].filter(ch => letters.includes(ch));
+      if (pieces.filter(ch => ch === letters[5]).length !== 1) return `${name} needs exactly one king.`;
+      if (pieces.length > 16) return `${name} has more than 16 pieces.`;
+    }
+    if (/p/i.test(rows[0] + rows[7])) return 'Pawns cannot stand on the first or last row.';
+    const before = getFen();
+    setFen(fen);
+    const illegal = attacked(kingSq[side ^ 1], side);
+    setFen(before);
+    return illegal ? `${turn === 'w' ? 'Black' : 'White'} is in check, but it is ${turn === 'w' ? 'White' : 'Black'}'s turn.` : '';
+  }
+
   const START = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
 
   function setFen(fen) {
@@ -321,13 +340,18 @@ function createEngine() {
     });
     side = turn === 'b' ? BLACK : WHITE;
     castling = 0;
-    for (const ch of rights) castling |= { K: 1, Q: 2, k: 4, q: 8 }[ch] || 0;
+    // Castling is only possible if the king and rook are at home.
+    [[1, 'K', 0x04, 0x07], [2, 'Q', 0x04, 0x00], [4, 'k', 0x74, 0x77], [8, 'q', 0x74, 0x70]].forEach(([right, ch, king, rook], i) => {
+      const color = i < 2 ? 0 : 8;
+      if (rights.includes(ch) && board[king] === (color | KING) && board[rook] === (color | ROOK)) castling |= right;
+    });
     epSq = -1;
     if (ep !== '-') {
       const sq = squareFrom(ep), back = side === WHITE ? S : N;
-      for (const d of [E, W]) if (!(sq + back + d & 0x88) && board[sq + back + d] === (side << 3 | PAWN)) epSq = sq;
+      if (!board[sq] && board[sq + back] === ((side ^ 1) << 3 | PAWN))
+        for (const d of [E, W]) if (!(sq + back + d & 0x88) && board[sq + back + d] === (side << 3 | PAWN)) epSq = sq;
     }
-    halfmoves = +half; fullmoves = +full;
+    halfmoves = +half || 0; fullmoves = +full || 1;
     keyLo ^= zCastleLo[castling]; keyHi ^= zCastleHi[castling];
     if (epSq >= 0) { keyLo ^= zEpLo[epSq]; keyHi ^= zEpHi[epSq]; }
     if (side) { keyLo ^= zSideLo; keyHi ^= zSideHi; }
@@ -397,113 +421,146 @@ function createEngine() {
   // blend them by how many pieces are left.
   // ======================================================================
 
+  // tools/tune.js adjusts all the numbers between these two marks, by learning
+  // from thousands of games that the engine played against itself.
+  // <weights>
   //                  -   pawn knight bishop rook queen king
-  const VALUE_MG = [0,   82,  337,  365,  477, 1025,   0];
-  const VALUE_EG = [0,   94,  281,  297,  512,  936,   0];
-  const PHASE    = [0,    0,    1,    1,    2,    4,   0];
-  // Rounder values, for judging trades.
-  const TRADE    = [0,  100,  320,  330,  500,  950, 20000];
-
+  const VALUE_MG = [0,   98,  336,  369,  486, 1028,    0];
+  const VALUE_EG = [0,  129,  269,  293,  516,  945,    0];
   // Bonus for each piece on each square, seen from White's side of the board
-  // (first row = 8th rank). These are the well-known public "PeSTO" tables.
+  // (first row = 8th rank). They started out as the well-known public "PeSTO" tables.
   const SQUARES_MG = [null, [
-      0,   0,   0,   0,   0,   0,   0,   0,
-     98, 134,  61,  95,  68, 126,  34, -11,
-     -6,   7,  26,  31,  65,  56,  25, -20,
-    -14,  13,   6,  21,  23,  12,  17, -23,
-    -27,  -2,  -5,  12,  17,   6,  10, -25,
-    -26,  -4,  -4, -10,   3,   3,  33, -12,
-    -35,  -1, -20, -23, -15,  24,  38, -22,
-      0,   0,   0,   0,   0,   0,   0,   0], [
-   -167, -89, -34, -49,  61, -97, -15,-107,
-    -73, -41,  72,  36,  23,  62,   7, -17,
-    -47,  60,  37,  65,  84, 129,  73,  44,
-     -9,  17,  19,  53,  37,  69,  18,  22,
-    -13,   4,  16,  13,  28,  19,  21,  -8,
-    -23,  -9,  12,  10,  19,  17,  25, -16,
-    -29, -53, -12,  -3,  -1,  18, -14, -19,
-   -105, -21, -58, -33, -17, -28, -19, -23], [
-    -29,   4, -82, -37, -25, -42,   7,  -8,
-    -26,  16, -18, -13,  30,  59,  18, -47,
-    -16,  37,  43,  40,  35,  50,  37,  -2,
-     -4,   5,  19,  50,  37,  37,   7,  -2,
-     -6,  13,  13,  26,  34,  12,  10,   4,
-      0,  15,  15,  15,  14,  27,  18,  10,
-      4,  15,  16,   0,   7,  21,  33,   1,
-    -33,  -3, -14, -21, -13, -12, -39, -21], [
-     32,  42,  32,  51,  63,   9,  31,  43,
-     27,  32,  58,  62,  80,  67,  26,  44,
-     -5,  19,  26,  36,  17,  45,  61,  16,
-    -24, -11,   7,  26,  24,  35,  -8, -20,
-    -36, -26, -12,  -1,   9,  -7,   6, -23,
-    -45, -25, -16, -17,   3,   0,  -5, -33,
-    -44, -16, -20,  -9,  -1,  11,  -6, -71,
-    -19, -13,   1,  17,  16,   7, -37, -26], [
-    -28,   0,  29,  12,  59,  44,  43,  45,
-    -24, -39,  -5,   1, -16,  57,  28,  54,
-    -13, -17,   7,   8,  29,  56,  47,  57,
-    -27, -27, -16, -16,  -1,  17,  -2,   1,
-     -9, -26,  -9, -10,  -2,  -4,   3,  -3,
-    -14,   2, -11,  -2,  -5,   2,  14,   5,
-    -35,  -8,  11,   2,   8,  15,  -3,   1,
-     -1, -18,  -9,  10, -15, -25, -31, -50], [
-    -65,  23,  16, -15, -56, -34,   2,  13,
-     29,  -1, -20,  -7,  -8,  -4, -38, -29,
-     -9,  24,   2, -16, -20,   6,  22, -22,
-    -17, -20, -12, -27, -30, -25, -14, -36,
-    -49,  -1, -27, -39, -46, -44, -33, -51,
-    -14, -14, -22, -46, -44, -30, -15, -27,
-      1,   7,  -8, -64, -43, -16,   9,   8,
-    -15,  36,  12, -54,   8, -28,  24,  14]];
+       0,   0,   0,   0,   0,   0,   0,   0,
+      80, 118,  46,  85,  48, 112,  13, -11,
+     -13, -17,  17,  15,  33,  40,  14, -24,
+     -23,  -5, -20,   4,   9,  -8,  -4, -31,
+     -35, -25, -16,  -8,  -7, -11, -11, -40,
+     -31, -25, -22, -34, -20, -22,  17, -25,
+     -41, -20, -32, -41, -34,   6,  20, -33,
+       0,   0,   0,   0,   0,   0,   0,   0], [
+    -169, -87, -26, -45,  64, -99, -12,-108,
+     -49, -29,  63,  39,  29,  59,   6, -18,
+     -33,  43,  39,  66,  82,  92,  59,  29,
+       5,   9,  26,  32,  21,  40,  15,  35,
+       0,   0,  10,  14,  30,  19,  15,   4,
+     -23,   7,   5,   9,  12,  12,  30, -11,
+     -27, -43,  -3,   7,   8,  22,  -8, -17,
+    -108, -19, -54, -13, -10, -16, -13, -21], [
+     -22,   0, -77, -32, -31, -45,   5,  -9,
+     -19,   5, -26,  -8,  12,  32,  18, -54,
+     -17,  26,  28,  54,  25,  54,  31,   6,
+     -19,   3,  10,  43,  19,  10,   6,  -3,
+     -14,   2,   5,  17,  24,  -1,  -2,   9,
+       1,  20,  -2,   7,  10,  10,  15,  -8,
+      -6,  13,   3,  -5,   4,   7,  22,  -5,
+     -18,  -2, -12, -28, -14, -15, -50, -27], [
+      22,  37,  14,  39,  60,   4,  28,  25,
+      15,   5,  43,  49,  72,  57,  33,  27,
+     -21,  26,  13,  30,   9,  40,  55,  10,
+     -29,  -2,  -3,  12,   7,  12, -26, -31,
+     -41, -29, -22, -12,  -2, -12, -16, -32,
+     -42, -35, -33,  -7,  -2, -18, -24, -42,
+     -32, -23, -29, -18, -18,  -1,  -6, -66,
+     -16, -11,  -5,   3,   5,   0, -45, -19], [
+     -26,  -6,  24,   9,  56,  41,  35,  44,
+      -7, -27,  -3,  -7, -11,  52,  28,  50,
+     -12,  -9,  12,   6,  34,  62,  38,  37,
+     -17, -16, -16, -11,   1,  -5,   5,   0,
+      -7, -30,  -8, -20, -10, -18,  -6, -13,
+     -17,  -3, -18,  -6,  -3,  -8,   3,   2,
+     -29, -10,   6,  -3,   6,   3,  -2,   2,
+      -6, -23, -14,   4, -26, -38, -37, -53], [
+     -64,  27,  17, -14, -56, -34,   2,  15,
+      36,   4, -16,  -6, -10, -13, -37, -33,
+       0,  31,   7, -18, -26,   2,  16, -23,
+     -13, -21, -11, -30, -40, -31, -19, -31,
+     -48,  -2, -30, -42, -49, -45, -34, -46,
+     -16, -26, -15, -52, -52, -37, -17, -21,
+       0,  14,  -8, -38, -49, -14,  13,  11,
+     -11,  30,  14, -58,  -2, -21,  27,  18]];
   const SQUARES_EG = [null, [
-      0,   0,   0,   0,   0,   0,   0,   0,
-    178, 173, 158, 134, 147, 132, 165, 187,
-     94, 100,  85,  67,  56,  53,  82,  84,
-     32,  24,  13,   5,  -2,   4,  17,  17,
-     13,   9,  -3,  -7,  -7,  -8,   3,  -1,
-      4,   7,  -6,   1,   0,  -5,  -1,  -8,
-     13,   8,   8,  10,  13,   0,   2,  -7,
-      0,   0,   0,   0,   0,   0,   0,   0], [
-    -58, -38, -13, -28, -31, -27, -63, -99,
-    -25,  -8, -25,  -2,  -9, -25, -24, -52,
-    -24, -20,  10,   9,  -1,  -9, -19, -41,
-    -17,   3,  22,  22,  22,  11,   8, -18,
-    -18,  -6,  16,  25,  16,  17,   4, -18,
-    -23,  -3,  -1,  15,  10,  -3, -20, -22,
-    -42, -20, -10,  -5,  -2, -20, -23, -44,
-    -29, -51, -23, -15, -22, -18, -50, -64], [
-    -14, -21, -11,  -8,  -7,  -9, -17, -24,
-     -8,  -4,   7, -12,  -3, -13,  -4, -14,
-      2,  -8,   0,  -1,  -2,   6,   0,   4,
-     -3,   9,  12,   9,  14,  10,   3,   2,
-     -6,   3,  13,  19,   7,  10,  -3,  -9,
-    -12,  -3,   8,  10,  13,   3,  -7, -15,
-    -14, -18,  -7,  -1,   4,  -9, -15, -27,
-    -23,  -9, -23,  -5,  -9, -16,  -5, -17], [
-     13,  10,  18,  15,  12,  12,   8,   5,
-     11,  13,  13,  11,  -3,   3,   8,   3,
-      7,   7,   7,   5,   4,  -3,  -5,  -3,
-      4,   3,  13,   1,   2,   1,  -1,   2,
-      3,   5,   8,   4,  -5,  -6,  -8, -11,
-     -4,   0,  -5,  -1,  -7, -12,  -8, -16,
-     -6,  -6,   0,   2,  -9,  -9, -11,  -3,
-     -9,   2,   3,  -1,  -5, -13,   4, -20], [
-     -9,  22,  22,  27,  27,  19,  10,  20,
-    -17,  20,  32,  41,  58,  25,  30,   0,
-    -20,   6,   9,  49,  47,  35,  19,   9,
-      3,  22,  24,  45,  57,  40,  57,  36,
-    -18,  28,  19,  47,  31,  34,  39,  23,
-    -16, -27,  15,   6,   9,  17,  10,   5,
-    -22, -23, -30, -16, -16, -23, -36, -32,
-    -33, -28, -22, -43,  -5, -32, -20, -41], [
-    -74, -35, -18, -18, -11,  15,   4, -17,
-    -12,  17,  14,  17,  17,  38,  23,  11,
-     10,  17,  23,  15,  20,  45,  44,  13,
-     -8,  22,  24,  27,  26,  33,  26,   3,
-    -18,  -4,  21,  24,  27,  23,   9, -11,
-    -19,  -3,  11,  21,  23,  16,   7,  -9,
-    -27, -11,   4,  13,  14,   4,  -5, -17,
-    -53, -34, -21, -11, -28, -14, -24, -43]];
+       0,   0,   0,   0,   0,   0,   0,   0,
+     108, 130, 114,  94,  89, 110, 127, 120,
+      29,  46,  25,   5,  -8,  14,  15,  18,
+     -14, -24, -24, -33, -40, -37, -21, -18,
+     -25, -28, -37, -40, -44, -33, -32, -26,
+     -38, -42, -47, -40, -34, -28, -42, -36,
+     -24, -40, -24, -28, -19, -32, -41, -41,
+       0,   0,   0,   0,   0,   0,   0,   0], [
+     -46, -19,   9,  -5, -10, -17, -45, -81,
+       0,  17, -20,  13,  15,  -5,  -1, -33,
+      -6,  -2,  13,  17,   8,  -9,   2, -35,
+       9,  17,  19,  47,  42,  24,  26,   6,
+      -5,   0,  43,  21,  17,  33,   8,   0,
+     -17,   2,  12,  25,  38,  15,   3,  -9,
+     -31,  16,  -7,  14,  11,  -4,   8, -24,
+     -25, -33, -14,  13,  -4,  -1, -24, -50], [
+       1, -25,  12,  -2,  -2,  -5,  -5, -19,
+       6,   6,   2,   3, -12,  -8,   6,  -2,
+      10,   6,   4, -13,   7,   9,   9,  10,
+       7,   7,  17,  10,  13,   9,  11,  -7,
+      -5,  10,   6,  19,   1,  18,   2, -15,
+      -1,  -9,  18,  11,  15,  -2,  -8,  -8,
+      -2, -10,  -7,   9,  -6,  -3, -20, -27,
+     -11,  -8, -10, -14, -12, -15,  -1,  -7], [
+      13,   4,  16,   5,   7,  21,  11,  14,
+      11,  14,  15,   3, -10,  -2,  13,  -3,
+      17,  12,  12,   2,  11,  -3,  -5,   7,
+      19,   2,  14,  -1,  -2,   1,   5,   5,
+      17,  14,  14,   6,  -5,  -5,  -8, -10,
+     -10,   2,  -1,  -2, -13,  -4, -15, -22,
+     -13, -16,   0,   0, -12, -18, -13,  -6,
+     -20,   1,  -9,  -6, -13, -16,   4, -38], [
+     -12,  14,  15,  16,  15,  13,   0,   4,
+     -19,  22,  30,  35,  53,  17,  17, -10,
+     -26,   4,  12,  30,  40,  24,  15,  -5,
+      -4,  22,  26,  39,  47,  35,  57,  31,
+     -27,  21,   3,  24,  23,  25,  24,  18,
+     -27, -30,  10, -10,   6,  16,   0,  -4,
+     -23, -33, -47, -21, -37, -49, -50, -39,
+     -40, -31, -33, -59, -22, -41, -30, -52], [
+     -75, -26, -17, -14,  -8,   7,   4, -26,
+     -10,  13,  13,   4,   5,  30,  22,  -9,
+       8,  22,  29,  19,  27,  42,  40,   4,
+      -8,   5,  31,  33,  33,  35,  21,  12,
+     -14,   6,  26,  30,  26,  18,  14, -11,
+     -21,   0,  10,  21,  22,   7,   1, -14,
+     -12,  -6,   3,   1,  10,   4,  -8, -16,
+     -46, -14, -14,  -7, -26, -14, -21, -41]];
+
+  // Everything else, as name: [middlegame, endgame]. Lists are explained in the comment.
+  const BONUSES = {
+    isolated: [-10, -14],          // pawn with no friendly pawns on the files beside it
+    doubled: [-10, -21],           // pawn stuck behind another one
+    guarded: [7, 2],               // pawn protected by a pawn
+    guardedRank: [1, 1],           // ...and more for each step it has advanced
+    passed: [[0, -6, -6, 5, 17, 54, 104, 0], [0, 17, 18, 33, 65, 72, 81, 0]], // no enemy pawn can stop it (by steps advanced)
+    passedBlocked: [[0, -1, 15, -16, -10, -8, 5, 0], [0, -18, -8, -19, -28, -39, -84, 0]], // ...but a piece is in the way
+    passedEnemyKing: [0, 8],       // ...per square the enemy king is away from it
+    passedOwnKing: [1, -5],        // ...per square our own king is away from it
+    mobility: [[0, 0, 5, 4, 2, 1], [0, 0, 2, 4, 3, 4]], // each extra square a piece can reach (by piece)
+    threat: [31, 25],              // attacking a more valuable piece
+    hitByPawn: [-42, -36],         // a pawn is attacking our piece
+    openFile: [33, -6],            // rook on a file with no pawns
+    halfOpenFile: [15, 6],         // rook on a file with only enemy pawns
+    outpost: [11, 13],             // advanced knight protected by a pawn
+    bishopPair: [22, 53],          // having both bishops
+    danger: [[0, 0, 1, 2, 14, 17, 22, 9, 10, 20, 33, 41, 34, 41, 51, 58, 62, 69, 80, 73, 102, 108, 122, 133, 137, 158, 168, 183, 194, 204, 225, 240, 256, 273, 287, 307, 324, 341, 361, 380, 400], [0, 0, 0, 0, -2, 6, -6, -1, -3, 8, -10, -1, 8, -10, 0, 3, -5, 9, -3, 7, 14, 6, 17, 15, 11, 20, 20, 22, 22, 21, 28, 30, 32, 34, 34, 39, 40, 41, 45, 47, 50]], // attacking the enemy king (by strength of the attack)
+    shelterOpen: [-30, 1],         // no pawns at all on a file next to our king
+    shelterHalfOpen: [-19, 16],    // ...only enemy pawns
+    shelterBehind: [-7, 11],       // ...our pawn has not stayed in front of the king
+    shelterClose: [12, 0],         // ...our pawn is right in front of the king
+    shelterNear: [4, 1],           // ...our pawn has moved one step
+  };
+  // </weights>
+
+  // How much each piece counts towards "still the middlegame" (24 at the start).
+  const PHASE = [0, 0, 1, 1, 2, 4, 0];
+  // Rounder values, for judging trades.
+  const TRADE = [0, 100, 320, 330, 500, 950, 20000];
+  // A normal number of squares for a piece to reach, and how scary it is near a king.
+  const MOBILITY_BASE = [0, 0, 4, 6, 7, 13];
+  const KING_ATTACK = [0, 0, 2, 2, 3, 5];
 
   // Piece value + square bonus in one lookup. Black's numbers are negative.
   const PST_MG = new Int32Array(16 * 128), PST_EG = new Int32Array(16 * 128);
@@ -518,13 +575,22 @@ function createEngine() {
       PST_EG[(t | 8) << 7 | sq] = -VALUE_EG[t] - SQUARES_EG[t][b];
     }
 
-  // Pawns that no enemy pawn can stop, by how far they have advanced.
-  const PASSED_MG = [0, 0, 5, 10, 30, 55, 90, 0];
-  const PASSED_EG = [0, 10, 15, 30, 60, 105, 170, 0];
-  // Freedom to move: a normal number of squares, and points per extra square.
-  const MOBILITY_BASE = [0, 0, 4, 6, 7, 13];
-  const MOBILITY_MG = [0, 0, 4, 5, 2, 1], MOBILITY_EG = [0, 0, 4, 5, 4, 3];
-  const KING_ATTACK = [0, 0, 2, 2, 3, 5];
+  // The bonuses in two flat lists, because that is much faster to read from.
+  const bonusStart = {}, flatMg = [], flatEg = [];
+  for (const [name, [m, e]] of Object.entries(BONUSES)) {
+    bonusStart[name] = flatMg.length;
+    flatMg.push(...[m].flat()); flatEg.push(...[e].flat());
+  }
+  const MG = Int32Array.from(flatMg), EG = Int32Array.from(flatEg);
+  const {
+    isolated: ISOLATED, doubled: DOUBLED, guarded: GUARDED, guardedRank: GUARDED_RANK, passed: PASSED,
+    passedBlocked: PASSED_BLOCKED, passedEnemyKing: PASSED_ENEMY_KING, passedOwnKing: PASSED_OWN_KING,
+    mobility: MOBILITY, threat: THREAT, hitByPawn: HIT_BY_PAWN, openFile: OPEN_FILE, halfOpenFile: HALF_OPEN_FILE,
+    outpost: OUTPOST, bishopPair: BISHOP_PAIR, danger: DANGER, shelterOpen: SHELTER_OPEN,
+    shelterHalfOpen: SHELTER_HALF_OPEN, shelterBehind: SHELTER_BEHIND, shelterClose: SHELTER_CLOSE, shelterNear: SHELTER_NEAR,
+  } = bonusStart;
+  const MAX_DANGER = BONUSES.danger[0].length - 1;
+  let lastMg = 0, lastEg = 0, lastScale = 1;  // parts of the latest score, for the tuner
 
   const distance = (a, b) => Math.max(Math.abs((a & 7) - (b & 7)), Math.abs((a >> 4) - (b >> 4)));
 
@@ -564,18 +630,23 @@ function createEngine() {
         if (type === KING) continue;
         if (type === PAWN) {
           const r = sq >> 4, rel = c === WHITE ? r : 7 - r;
-          if (!own[f - 1] && !own[f + 1]) { a -= 10; b -= 12; }                              // no friends beside it
-          if (own[f] > 1 && rearPawn[c][f] !== r) { a -= 8; b -= 18; }                       // doubled up
-          if (pawnGuard[c << 7 | sq] === guardStamp) { a += 8 + rel; b += 5 + rel; }         // protected by a pawn
+          if (!own[f - 1] && !own[f + 1]) { a += MG[ISOLATED]; b += EG[ISOLATED]; }
+          if (own[f] > 1 && rearPawn[c][f] !== r) { a += MG[DOUBLED]; b += EG[DOUBLED]; }
+          if (pawnGuard[c << 7 | sq] === guardStamp) {
+            a += MG[GUARDED] + MG[GUARDED_RANK] * rel; b += EG[GUARDED] + EG[GUARDED_RANK] * rel;
+          }
           const passed = c === WHITE
             ? bRear[f - 1] <= r && bRear[f] <= r && bRear[f + 1] <= r
             : wRear[f - 1] >= r && wRear[f] >= r && wRear[f + 1] >= r;
           if (passed) {
             const stop = sq + up;
-            let bonus = PASSED_EG[rel];
-            if (rel >= 3) bonus += (distance(enemyKing, stop) * 5 - distance(ourKing, stop) * 2) * (rel - 2);
-            if (board[stop]) bonus = bonus * 0.6 | 0;                                        // blocked
-            a += PASSED_MG[rel]; b += bonus;
+            a += MG[PASSED + rel]; b += EG[PASSED + rel];
+            if (board[stop]) { a += MG[PASSED_BLOCKED + rel]; b += EG[PASSED_BLOCKED + rel]; }
+            if (rel >= 3) {
+              const theirs = distance(enemyKing, stop) * (rel - 2), ours = distance(ourKing, stop) * (rel - 2);
+              a += MG[PASSED_ENEMY_KING] * theirs + MG[PASSED_OWN_KING] * ours;
+              b += EG[PASSED_ENEMY_KING] * theirs + EG[PASSED_OWN_KING] * ours;
+            }
           }
           continue;
         }
@@ -593,7 +664,7 @@ function createEngine() {
             if (p) {
               if (p >> 3 === them) {
                 if (pawnGuard[them << 7 | to] !== guardStamp) free++;
-                if ((p & 7) > type && (p & 7) !== KING) { a += 18; b += 18; }                // threatens a bigger piece
+                if ((p & 7) > type && (p & 7) !== KING) { a += MG[THREAT]; b += EG[THREAT]; }
               }
               break;
             }
@@ -602,26 +673,31 @@ function createEngine() {
             to += step;
           }
         }
-        a += (free - MOBILITY_BASE[type]) * MOBILITY_MG[type];
-        b += (free - MOBILITY_BASE[type]) * MOBILITY_EG[type];
+        a += (free - MOBILITY_BASE[type]) * MG[MOBILITY + type];
+        b += (free - MOBILITY_BASE[type]) * EG[MOBILITY + type];
         if (hits) { attackers++; attack += KING_ATTACK[type] * hits; }
-        if (type !== QUEEN && pawnGuard[them << 7 | sq] === guardStamp) { a -= 30; b -= 25; } // attacked by a pawn
+        if (type !== QUEEN && pawnGuard[them << 7 | sq] === guardStamp) { a += MG[HIT_BY_PAWN]; b += EG[HIT_BY_PAWN]; }
         if (type === BISHOP) bishops++;
-        else if (type === ROOK && !own[f]) { a += enemy[f] ? 12 : 28; b += 8; }              // open file
-        else if (type === KNIGHT && pawnGuard[c << 7 | sq] === guardStamp
-                 && (c === WHITE ? sq >> 4 >= 3 : sq >> 4 <= 4)) { a += 14; b += 8; }        // strong knight
+        else if (type === ROOK && !own[f]) {
+          const i = enemy[f] ? HALF_OPEN_FILE : OPEN_FILE;
+          a += MG[i]; b += EG[i];
+        } else if (type === KNIGHT && pawnGuard[c << 7 | sq] === guardStamp && (c === WHITE ? sq >> 4 >= 3 : sq >> 4 <= 4)) {
+          a += MG[OUTPOST]; b += EG[OUTPOST];
+        }
       }
-      if (bishops >= 2) { a += 25; b += 45; }                                                // bishop pair
-      if (attackers >= 2) { const d = Math.min(attack * attack / 4 | 0, 450); a += d; b += d >> 3; }
+      if (bishops >= 2) { a += MG[BISHOP_PAIR]; b += EG[BISHOP_PAIR]; }
+      if (attackers >= 2) { const i = DANGER + Math.min(attack, MAX_DANGER); a += MG[i]; b += EG[i]; }
 
       // King shelter: missing pawns in front of the king are a danger.
       const kf = (ourKing & 7) + 1, home = c === WHITE ? ourKing >> 4 : 7 - (ourKing >> 4);
       for (let f = Math.max(1, kf - 1); f <= Math.min(8, kf + 1); f++) {
-        if (!own[f]) a -= enemy[f] ? 18 : 30;
+        let i = -1;
+        if (!own[f]) i = enemy[f] ? SHELTER_HALF_OPEN : SHELTER_OPEN;
         else {
-          const r = c === WHITE ? wRear[f] : 7 - bRear[f];
-          if (r <= home) a -= 15; else if (r - home <= 1) a += 10; else if (r - home === 2) a += 4;
+          const steps = (c === WHITE ? wRear[f] : 7 - bRear[f]) - home;
+          if (steps <= 0) i = SHELTER_BEHIND; else if (steps === 1) i = SHELTER_CLOSE; else if (steps === 2) i = SHELTER_NEAR;
         }
+        if (i >= 0) { a += MG[i]; b += EG[i]; }
       }
       m += sign * a; e += sign * b;
     }
@@ -634,7 +710,9 @@ function createEngine() {
     }
     // Without pawns, being up by just a knight or bishop is not enough to win.
     const winner = e > 0 ? WHITE : BLACK;
-    if (!pawnsOnFile[winner].some(Boolean) && nonPawns[winner] <= nonPawns[winner ^ 1] + 1 && Math.abs(eg) < 400) e = e / 4 | 0;
+    const drawish = !pawnsOnFile[winner].some(Boolean) && nonPawns[winner] <= nonPawns[winner ^ 1] + 1 && Math.abs(eg) < 400;
+    lastMg = m; lastEg = e; lastScale = drawish ? 0.25 : 1;
+    if (drawish) e = e / 4 | 0;
 
     const p = Math.min(phase, 24);
     let score = (m * p + e * (24 - p)) / 24 | 0;
@@ -986,20 +1064,28 @@ function createEngine() {
    * Find the best move: search 1 level deep, then 2, then 3... until the time
    * or the depth limit runs out. Each round makes the next one faster, because
    * it tells us which moves to try first.
+   *
+   * With `resume`, carry on from where the last call stopped (same position).
+   * That lets a long think be split into short ones, with pauses to listen for
+   * the player's move.
    */
-  function think({ timeMs = 1000, maxDepth = 64, maxNodes = Infinity, onProgress = null } = {}) {
+  let result = null;
+  function think({ timeMs = 1000, maxDepth = 64, maxNodes = Infinity, onProgress = null, resume = false } = {}) {
     const started = now(), all = legalMoves();
     if (!all.length) return null;
     if (!ttKey) resetMemory();
-    age = age + 1 & 255;
-    for (let i = 0; i < history.length; i++) history[i] >>= 1;
-    killers.fill(0);
-    nodes = 0; stopped = false; deadline = Infinity; nodeLimit = Infinity; deepest = 0;
-
-    let result = { move: all[0], score: 0, depth: 0, line: [all[0]] };
+    nodes = 0; stopped = false;
+    if (resume && result) { deadline = started + timeMs; nodeLimit = maxNodes; }
+    else {
+      age = age + 1 & 255;
+      for (let i = 0; i < history.length; i++) history[i] >>= 1;
+      killers.fill(0);
+      deadline = Infinity; nodeLimit = Infinity; deepest = 0;
+      result = { move: all[0], score: 0, depth: 0, line: [all[0]] };
+    }
     maxDepth = Math.max(1, Math.min(maxDepth, 64));
     thorough = maxDepth < 64;
-    for (let depth = 1; depth <= maxDepth; depth++) {
+    for (let depth = result.depth + 1; depth <= maxDepth; depth++) {
       let window = depth >= 5 ? 25 : INF, low = Math.max(-INF, result.score - window), high = Math.min(INF, result.score + window), score;
       for (;;) {
         score = search(depth, low, high, 0, false);
@@ -1013,7 +1099,7 @@ function createEngine() {
       // Only now may the clock stop us, so there is always a real answer.
       deadline = started + timeMs; nodeLimit = maxNodes;
       if (onProgress) onProgress(report());
-      if (all.length === 1 || now() - started > timeMs * 0.6 || nodes >= maxNodes) break;
+      if (all.length === 1 || (!resume && now() - started > timeMs * 0.6) || nodes >= maxNodes) break;
       if (Math.abs(score) > MATE_BOUND && MATE - Math.abs(score) <= depth) break;  // checkmate found
     }
     return report();
@@ -1025,7 +1111,7 @@ function createEngine() {
       for (const m of result.line) { line.push(san(m)); make(m); made++; }
       while (made--) unmake();
       return {
-        move: uci(result.move), depth: result.depth, deepest, nodes, ms, line,
+        move: uci(result.move), reply: result.line[1] ? uci(result.line[1]) : '', depth: result.depth, deepest, nodes, ms, line,
         score: s * white,  // from White's point of view
         mate: Math.abs(s) > MATE_BOUND ? Math.sign(s) * white * Math.ceil(away / 2) : 0,
       };
@@ -1034,16 +1120,23 @@ function createEngine() {
 
   setFen(START);
 
+  // For tools/tune.js: the weights, and the parts that make up a position's score.
+  const tuning = {
+    VALUE_MG, VALUE_EG, SQUARES_MG, SQUARES_EG, BONUSES, MG, EG,
+    parts() { evaluate(); return { mg: lastMg, eg: lastEg, scale: lastScale, phase: Math.min(phase, 24) }; },
+  };
+
   return {
+    tuning,
     START, setFen, getFen, perft, evaluate, status, san, think, resetMemory, tradeScore,
-    inCheck, legalMoves, uci, unmake, fromUci,
+    inCheck, legalMoves, uci, unmake, fromUci, problemWith,
     /** Play a move written like "e2e4" or "e7e8q". Returns false if it is not legal. */
     play(text) { const m = fromUci(text); return m ? make(m) : false; },
     turn: () => side === WHITE ? 'w' : 'b',
     pieceAt: name => LETTERS[board[squareFrom(name)]],
     kingSquare: color => squareName(kingSq[color === 'w' ? 0 : 1]),
     describe: m => ({
-      from: squareName(fromOf(m)), to: squareName(toOf(m)), promotion: '..nbrq'[promoOf(m)] || '',
+      from: squareName(fromOf(m)), to: squareName(toOf(m)), promotion: promoOf(m) ? '..nbrq'[promoOf(m)] : '',
       captured: capOf(m) ? LETTERS[capOf(m)] : '',
     }),
   };

@@ -7,55 +7,127 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 100 100%27%3E%3Ctext y=%27.9em%27 font-size=%2790%27%3E♞%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body data-mode="home">
+
+<section id="home">
+  <h1>Julien Chess</h1>
+  <div class="choices">
+    <button data-go="play"><span class="art" data-piece="N"></span><b>Play</b>You are White, the engine is Black.</button>
+    <button data-go="review"><span class="art" data-piece="q"></span><b>Review</b>Paste a game, set up a position, or try out moves.</button>
+  </div>
+</section>
+
 <main>
-  <section class="play">
-    <div class="player">
-      <span class="name">Engine <small>black</small></span>
-      <span class="taken" id="taken-by-black"></span>
-    </div>
+  <section class="table">
+    <div class="player" id="player-top"><span class="name"></span><span class="taken"></span></div>
     <div class="board-row">
       <div class="bar" title="Who is winning"><div id="bar-white"></div></div>
       <div id="board" role="grid" aria-label="Chess board"></div>
     </div>
-    <div class="player">
-      <span class="name">You <small>white</small></span>
-      <span class="taken" id="taken-by-white"></span>
-    </div>
+    <div class="player" id="player-bottom"><span class="name"></span><span class="taken"></span></div>
   </section>
 
   <aside>
-    <h1>Julien Chess</h1>
-    <p id="status" role="status"></p>
-    <div class="buttons">
-      <button id="new">New game</button>
-      <button id="undo">Undo</button>
+    <nav aria-label="Mode">
+      <button data-go="play">Play</button>
+      <button data-go="review">Review</button>
+    </nav>
+
+    <div id="play-panel">
+      <p id="status" class="status" role="status"></p>
+      <div class="buttons">
+        <button id="new">New game</button>
+        <button id="undo">Undo</button>
+        <button id="review-this">Review it</button>
+      </div>
+      <h2>Engine strength</h2>
+      <label>Looks ahead <output id="depth-text"></output>
+        <input type="range" id="depth" min="1" max="9" step="1">
+      </label>
+      <label>Thinks for up to <output id="time-text"></output>
+        <input type="range" id="time" min="0" max="6" step="1">
+      </label>
+      <label class="check" id="ponder-label"><input type="checkbox" id="ponder"> Also thinks during my turn</label>
     </div>
 
-    <h2>Engine strength</h2>
-    <label>Looks ahead <output id="depth-text"></output>
-      <input type="range" id="depth" min="1" max="9" step="1">
-    </label>
-    <label>Thinks for up to <output id="time-text"></output>
-      <input type="range" id="time" min="0" max="6" step="1">
-    </label>
+    <div id="review-panel">
+      <div class="buttons" id="sources">
+        <button data-source="paste">Paste game</button>
+        <button data-source="setup">Set up</button>
+        <button data-source="moves">Play moves</button>
+      </div>
 
-    <h2>What it's thinking</h2>
-    <dl>
-      <div><dt>Score</dt><dd id="score">–</dd></div>
-      <div><dt>Looked ahead</dt><dd id="looked">–</dd></div>
-      <div><dt>Positions checked</dt><dd id="nodes">–</dd></div>
-      <div><dt>Expects</dt><dd id="line">–</dd></div>
-    </dl>
+      <form id="paste-form" hidden>
+        <label for="paste-text">Paste the moves, a PGN file's text, or a position (FEN)</label>
+        <textarea id="paste-text" rows="7" spellcheck="false" placeholder="1. e4 e5 2. Nf3 Nc6 …"></textarea>
+        <div class="buttons"><button class="main">Load</button></div>
+      </form>
 
-    <h2>Moves</h2>
-    <ol id="moves"></ol>
+      <form id="setup-form" hidden>
+        <p class="hint">Pick a piece below, then click squares to place it. Drag pieces to move them, or off the board to remove them.</p>
+        <div id="palette" role="group" aria-label="Pieces to place"></div>
+        <div class="buttons"><button type="button" id="setup-clear">Clear board</button><button type="button" id="setup-start">Start position</button></div>
+        <fieldset><legend>Whose turn is it?</legend>
+          <label class="check"><input type="radio" name="turn" value="w" checked> White</label>
+          <label class="check"><input type="radio" name="turn" value="b"> Black</label>
+        </fieldset>
+        <fieldset><legend>Can still castle</legend>
+          <label class="check"><input type="checkbox" name="castle" value="K"> White O-O</label>
+          <label class="check"><input type="checkbox" name="castle" value="Q"> White O-O-O</label>
+          <label class="check"><input type="checkbox" name="castle" value="k"> Black O-O</label>
+          <label class="check"><input type="checkbox" name="castle" value="q"> Black O-O-O</label>
+        </fieldset>
+        <div class="buttons"><button class="main">Use this position</button></div>
+      </form>
+      <p id="review-error" class="error" role="alert"></p>
+
+      <div id="review-main">
+        <p id="verdict" class="status" role="status"></p>
+        <div id="side-line" hidden></div>
+        <div class="buttons steps">
+          <button id="first" aria-label="First move">⏮</button>
+          <button id="back" aria-label="Back one move">◀</button>
+          <button id="forward" aria-label="Forward one move">▶</button>
+          <button id="last" aria-label="Last move">⏭</button>
+          <button id="flip">Flip</button>
+        </div>
+        <div id="review-start">
+          <div class="buttons"><button class="main" id="run-review">Find the mistakes</button>
+          <select id="review-speed" aria-label="How carefully to check">
+            <option value="300">Quick</option><option value="1000" selected>Normal</option><option value="4000">Careful</option>
+          </select></div>
+          <progress id="review-progress" max="1" value="0" hidden></progress>
+        </div>
+        <div id="graph" hidden></div>
+        <table id="summary" hidden></table>
+      </div>
+    </div>
+
+    <div id="thinking">
+      <h2>What it's thinking</h2>
+      <dl>
+        <div><dt>Score</dt><dd id="score">–</dd></div>
+        <div><dt>Looked ahead</dt><dd id="looked">–</dd></div>
+        <div><dt>Positions checked</dt><dd id="nodes">–</dd></div>
+        <div><dt>Expects</dt><dd id="line">–</dd></div>
+      </dl>
+    </div>
+
+    <div id="move-list">
+      <h2>Moves</h2>
+      <ol id="moves"></ol>
+    </div>
   </aside>
 </main>
 
 <dialog id="promotion" aria-label="Choose a piece for your pawn"></dialog>
 
 <script src="engine.js"></script>
+<script src="notation.js"></script>
+<script src="thinker.js"></script>
+<script src="board.js"></script>
+<script src="play.js"></script>
+<script src="review.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

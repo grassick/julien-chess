@@ -95,3 +95,14 @@ test('looking further ahead is stronger, even at low depths', () => {
     }
   assert.ok(points >= 14, `depth 3 scored only ${points} out of 20 against depth 1`);
 });
+
+test('thinking in short slices gets just as good an answer', () => {
+  engine.setFen('r2qkb1r/pp2nppp/3p4/2pNN1B1/2BnP3/3P4/PPP2PPP/R2bK2R w KQkq - 1 1');
+  engine.resetMemory();
+  let info = engine.think({ timeMs: 5 }), depth = info.depth;
+  for (let i = 0; i < 200 && !info.mate; i++) {
+    info = engine.think({ timeMs: 5, resume: true });
+    assert.ok(info.depth >= depth); depth = info.depth;
+  }
+  assert.equal(info.mate, 2);
+});
