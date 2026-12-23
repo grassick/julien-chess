@@ -120,7 +120,7 @@ test('the trickster', () => {
   // Nothing to offer: a normal move.
   assert.equal(tricky('4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1').trick, undefined);
   // Legal's mate: leaves the queen to be taken, because then it is checkmate in two.
-  const legal = tricky('rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5');
+  const legal = tricky('rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5', { timeMs: 3000 });
   assert.equal(legal.move, 'f3e5');
   assert.equal(legal.trick.offers, 'Q');
   assert.ok(legal.trick.cost <= 250 && legal.trick.looks >= 80);

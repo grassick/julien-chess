@@ -1182,10 +1182,10 @@ function createEngine() {
       unmake();
       return { ...o, score, line };
     };
-    // Most are simply blunders. Drop those with a quicker search first...
-    const quick = Math.max(6, normal.depth - 5);
-    tricks = tricks.filter(o => !stopped && (o.m === normal.move || tryMove(o, quick, o.least - 121, o.least - 120).score > o.least - 121) && !stopped);
-    // ...then check the rest as deeply as the normal move, the most shocking one first.
+    // Most are simply blunders. Asking only "is it good enough?" is quick, but it has to
+    // be as deep as for the normal move: a shallower look would miss the best tricks.
+    tricks = tricks.filter(o => !stopped && (o.m === normal.move || tryMove(o, normal.depth, o.least - 1, o.least).score >= o.least) && !stopped);
+    // Then get the exact score of the ones that work, the most shocking one first.
     for (const o of tricks) {
       const found = o.m === normal.move ? { ...o, score: normal.score, line: normal.line } : tryMove(o, normal.depth, o.least - 1, most);
       if (stopped) break;
