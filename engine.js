@@ -761,6 +761,8 @@ function createEngine() {
   // When a depth limit is chosen, look at every move properly to that depth.
   // Without a limit, take shortcuts on unpromising moves to get much deeper.
   let thorough = false;
+  // A quick look that must not use what deeper searches already found out.
+  let glancing = false;
   const now = () => performance.now();
 
   function checkTime() { if (now() >= deadline || nodes >= nodeLimit) stopped = true; }
@@ -775,6 +777,7 @@ function createEngine() {
   }
 
   function store(depth, flag, score, move, ply) {
+    if (glancing) return;
     const i = keyLo & TT_MASK;
     const same = ttFlag[i] && ttKey[i] === keyHi;
     if (ttFlag[i] && ttAge[i] === age && ttDepth[i] > depth + (same ? 3 : 2) && flag !== EXACT) return;
@@ -892,7 +895,7 @@ function createEngine() {
 
     const t = keyLo & TT_MASK;
     let hashMove = 0;
-    if (ttFlag[t] && ttKey[t] === keyHi) {
+    if (!glancing && ttFlag[t] && ttKey[t] === keyHi) {
       let s = ttScore[t];
       s = s > MATE_BOUND ? s - ply : s < -MATE_BOUND ? s + ply : s;
       if (ttFlag[t] === EXACT || (ttFlag[t] === LOWER && s >= beta) || (ttFlag[t] === UPPER && s <= alpha)) return s;
@@ -957,7 +960,7 @@ function createEngine() {
     // Have we been here before?
     const t = keyLo & TT_MASK;
     let hashMove = 0;
-    if (ttFlag[t] && ttKey[t] === keyHi) {
+    if (!glancing && ttFlag[t] && ttKey[t] === keyHi) {
       hashMove = ttMove[t];
       if (!wide && ttDepth[t] >= depth) {
         let s = ttScore[t];
@@ -1098,24 +1101,108 @@ function createEngine() {
       result = { move: pv[0], score, depth, line: Array.from(pv.subarray(0, pvLen[0])) };
       // Only now may the clock stop us, so there is always a real answer.
       deadline = started + timeMs; nodeLimit = maxNodes;
-      if (onProgress) onProgress(report());
+      if (onProgress) onProgress(report(started));
       if (all.length === 1 || (!resume && now() - started > timeMs * 0.6) || nodes >= maxNodes) break;
       if (Math.abs(score) > MATE_BOUND && MATE - Math.abs(score) <= depth) break;  // checkmate found
     }
-    return report();
+    return report(started);
+  }
 
-    function report() {
-      const ms = now() - started, white = side === WHITE ? 1 : -1, s = result.score, away = MATE - Math.abs(s);
-      const line = [];
-      let made = 0;
-      for (const m of result.line) { line.push(san(m)); make(m); made++; }
-      while (made--) unmake();
-      return {
-        move: uci(result.move), reply: result.line[1] ? uci(result.line[1]) : '', depth: result.depth, deepest, nodes, ms, line,
-        score: s * white,  // from White's point of view
-        mate: Math.abs(s) > MATE_BOUND ? Math.sign(s) * white * Math.ceil(away / 2) : 0,
-      };
+  /** Describe `result` for the page. */
+  function report(started) {
+    const ms = now() - started, white = side === WHITE ? 1 : -1, s = result.score, away = MATE - Math.abs(s);
+    const line = [];
+    let made = 0;
+    for (const m of result.line) { line.push(san(m)); make(m); made++; }
+    while (made--) unmake();
+    return {
+      move: uci(result.move), reply: result.line[1] ? uci(result.line[1]) : '', depth: result.depth, deepest, nodes, ms, line,
+      score: s * white,  // from White's point of view
+      mate: Math.abs(s) > MATE_BOUND ? Math.sign(s) * white * Math.ceil(away / 2) : 0,
+    };
+  }
+
+  // ----- The trickster: prefers sacrifices that look like blunders but work -----
+
+  const GLANCE_DEPTH = 3;        // what a quick look sees: its move, your reply, its next move
+  const LOOKS_BAD = 80;          // how much worse than the best-looking move a trick must seem
+  const MIN_OFFER = 100;         // the least it must give up: a pawn
+
+  /** What the opponent can win right after `m`, minus what `m` itself captured. */
+  function materialOffered(m) {
+    const gained = TRADE[capOf(m) & 7] + (promoOf(m) ? TRADE[promoOf(m)] - 100 : 0);
+    let amount = 0, piece = 0;
+    make(m);
+    const base = (MAX_PLY + 3) * PER_PLY, end = generate(base, true);
+    for (let i = base; i < end; i++) {
+      const reply = moves[i], wins = capOf(reply) ? tradeScore(reply) : 0;
+      if (wins > amount && make(reply)) { unmake(); amount = wins; piece = capOf(reply) & 7; }
     }
+    unmake();
+    return { amount: amount - gained, piece };
+  }
+
+  /**
+   * Like `think`, but look for a sacrifice that is nearly as good as the best move.
+   *   allowance  the most that giving up a whole piece may cost, compared with
+   *              the best move (giving up a pawn may cost a third of that)
+   *   floor      never end up worse than this because of a trick
+   * If there is a good one, the answer has `trick`: what it offers and what it costs.
+   */
+  function thinkTricky({ timeMs = 1000, allowance = 30, floor = -50, onProgress = null } = {}) {
+    const started = now();
+    if (!think({ timeMs: timeMs * 0.5, onProgress })) return null;
+    const normal = result, normalNodes = nodes;
+    if (Math.abs(normal.score) > MATE_BOUND) return report(started);  // checkmate is in sight
+    // Tricks must not throw away a winning position either.
+    if (normal.score >= 200) floor = Math.max(floor, normal.score >> 1);
+
+    nodes = 0; stopped = false; deadline = started + timeMs; nodeLimit = Infinity;
+    // Which moves give something up, and look bad at a glance?
+    const calm = normal.score < floor || normal.depth < 8;  // already in trouble, or not enough time to be sure
+    const offers = calm ? [] : legalMoves().map(m => ({ m, ...materialOffered(m) })).filter(o => o.amount >= MIN_OFFER);
+    glancing = thorough = true;
+    const bestLooking = offers.length ? search(GLANCE_DEPTH, -INF, INF, 0, false) : 0;
+    for (const o of offers) {
+      make(o.m);
+      played[0] = NONE;
+      o.gap = bestLooking + search(GLANCE_DEPTH - 1, -INF, INF, 1, true);
+      unmake();
+    }
+    glancing = thorough = false;
+    let tricks = offers.filter(o => o.gap >= LOOKS_BAD).sort((a, b) => b.gap + b.amount / 2 - a.gap - a.amount / 2);
+
+    const most = normal.score + 50;
+    for (const o of offers) o.least = Math.max(normal.score - Math.round(allowance * Math.min(1, o.amount / 300)), floor);
+    const tryMove = (o, depth, low, high) => {
+      make(o.m);
+      played[0] = NONE;
+      const score = -search(depth - 1, -high, -low, 1, true);
+      const line = [o.m, ...pv.subarray(MAX_PLY, MAX_PLY + pvLen[1])];
+      unmake();
+      return { ...o, score, line };
+    };
+    // Most are simply blunders. Drop those with a quicker search first...
+    const quick = Math.max(6, normal.depth - 5);
+    tricks = tricks.filter(o => !stopped && (o.m === normal.move || tryMove(o, quick, o.least - 121, o.least - 120).score > o.least - 121) && !stopped);
+    // ...then check the rest as deeply as the normal move, the most shocking one first.
+    for (const o of tricks) {
+      const found = o.m === normal.move ? { ...o, score: normal.score, line: normal.line } : tryMove(o, normal.depth, o.least - 1, most);
+      if (stopped) break;
+      if (found.score < o.least) continue;
+      result = { move: o.m, score: found.score, depth: normal.depth, line: found.line };
+      nodes += normalNodes;
+      return { ...report(started), trick: {
+        offers: LETTERS[o.piece], amount: o.amount, looks: Math.min(o.gap, 2000),
+        cost: Math.max(0, normal.score - found.score), instead: san(normal.move),
+      } };
+    }
+    // No trick this time: spend what is left of the time on finding the best move.
+    result = normal;
+    const left = timeMs - (now() - started), before = nodes + normalNodes;
+    if (left > timeMs * 0.1) think({ timeMs: left, resume: true }); else nodes = 0;
+    nodes += before;
+    return report(started);
   }
 
   setFen(START);
@@ -1128,7 +1215,7 @@ function createEngine() {
 
   return {
     tuning,
-    START, setFen, getFen, perft, evaluate, status, san, think, resetMemory, tradeScore,
+    START, setFen, getFen, perft, evaluate, status, san, think, thinkTricky, resetMemory, tradeScore,
     inCheck, legalMoves, uci, unmake, fromUci, problemWith,
     /** Play a move written like "e2e4" or "e7e8q". Returns false if it is not legal. */
     play(text) { const m = fromUci(text); return m ? make(m) : false; },

@@ -40,8 +40,18 @@
         <button id="undo">Undo</button>
         <button id="review-this">Review it</button>
       </div>
+      <div id="tricks" hidden></div>
+      <h2>Playing style</h2>
+      <div class="switch" role="radiogroup" aria-label="Playing style">
+        <label><input type="radio" name="style" value="normal" checked><span>Normal</span></label>
+        <label><input type="radio" name="style" value="trickster"><span>Trickster</span></label>
+      </div>
+      <label class="for-trickster">Daring <output id="daring-text"></output>
+        <input type="range" id="daring" min="1" max="5" step="1" value="3">
+      </label>
+      <p class="hint for-trickster">Likes sacrifices that look like blunders. Its thoughts stay secret until the game ends.</p>
       <h2>Engine strength</h2>
-      <label>Looks ahead <output id="depth-text"></output>
+      <label class="for-normal">Looks ahead <output id="depth-text"></output>
         <input type="range" id="depth" min="1" max="9" step="1">
       </label>
       <label>Thinks for up to <output id="time-text"></output>

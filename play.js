@@ -5,15 +5,27 @@ const play = (() => {
   const TIMES = [0.2, 0.5, 1, 2, 5, 10, 30];   // seconds
   const NO_LIMIT = 9;                          // top of the depth slider: 1 to 8, then no limit
   const PONDER_MS = 60000;                     // longest it thinks during your turn
+  // How far the trickster goes, in hundredths of a pawn: what giving up a piece
+  // may cost, what all tricks in a game may cost together, and the worst
+  // position it accepts for one.
+  const DARING = [null,
+    { name: 'careful', allowance: 30, total: 100, floor: -50 },
+    { name: 'playful', allowance: 60, total: 200, floor: -80 },
+    { name: 'bold', allowance: 100, total: 350, floor: -120 },
+    { name: 'reckless', allowance: 160, total: 600, floor: -180 },
+    { name: 'crazy', allowance: 250, total: 1000, floor: -300 },
+  ];
 
   const game = createEngine();   // used here only for the rules
   const thinker = new Thinker();
   let played = [];        // moves so far, such as "e2e4"
   let names = [];         // the same moves in chess notation, such as "e4"
   let captured = [];      // what each move captured ('' if nothing)
+  let tricks = [];        // for each move, the sacrifice it was (or null)
   let thinking = false, active = false, latest = null, failed = false;
 
-  const unlimited = () => +$('depth').value === NO_LIMIT;
+  const tricky = () => document.querySelector('[name=style]:checked').value === 'trickster';
+  const unlimited = () => tricky() || +$('depth').value === NO_LIMIT;
 
   function draw() {
     if (!active) return;
@@ -21,7 +33,10 @@ const play = (() => {
       pieceAt: game.pieceAt, last: played.at(-1),
       check: game.inCheck() ? game.kingSquare(game.turn()) : '',
     });
-    showMoves(names, 'w', 1);
+    const over = game.status() !== 'playing';
+    document.body.classList.toggle('secret', tricky() && !over);
+    showMoves(names, 'w', 1, { labels: over ? tricks.map(t => t && { kind: 'trick', mark: '!?' }) : [] });
+    showTricks(over);
     showPlayers({ name: 'You' }, { name: 'Engine' }, takenBy(captured, 'w'));
     showThinking(latest);
     $('undo').disabled = $('review-this').disabled = !played.length;
@@ -37,23 +52,42 @@ const play = (() => {
     return game.inCheck() ? 'You are in check!' : 'Your move.';
   }
 
-  function record(text) {
+  /** Once the game is over, own up to the tricks. */
+  function showTricks(over) {
+    const box = $('tricks'), list = document.createElement('ul');
+    box.hidden = !over || !(tricky() || tricks.some(Boolean));
+    if (box.hidden) return;
+    tricks.forEach((t, i) => {
+      if (!t) return;
+      const cost = t.instead === names[i] ? 'It was also the best move!'
+        : t.cost < 10 ? `It was just as good as ${t.instead}.` : `It cost about ${(t.cost / 100).toFixed(1)} pawns compared with ${t.instead}.`;
+      const text = `${(i >> 1) + 1}… ${names[i]} offered a ${PIECE_NAMES[t.offers.toLowerCase()]}. ${cost}`;
+      list.append(Object.assign(document.createElement('li'), { textContent: text }));
+    });
+    box.innerHTML = `<b>${list.children.length ? 'Its tricks this game' : 'It found no good tricks this game.'}</b>`;
+    if (list.children.length) box.append(list);
+  }
+
+  function record(text, trick = null) {
     const move = game.fromUci(text);
     names.push(game.san(move));
     captured.push(game.describe(move).captured);
     played.push(text);
+    tricks.push(trick);
     game.play(text);
   }
 
   function askEngine() {
     if (game.status() !== 'playing') { thinker.pause(); return; }
     thinking = true;
+    const { allowance, total, floor } = DARING[$('daring').value], spent = tricks.reduce((sum, t) => sum + (t ? t.cost : 0), 0);
     thinker.run({
       type: 'think', start: game.START, moves: played,
       timeMs: TIMES[$('time').value] * 1000, maxDepth: unlimited() ? 64 : +$('depth').value,
+      tricky: tricky() ? { allowance: Math.min(allowance, total - spent), floor } : null,
     }, {
       onInfo: r => { latest = r; if (active) showThinking(r); },
-      onDone: r => { thinking = false; record(r.move); draw(); ponder(r.reply); },
+      onDone: r => { thinking = false; record(r.move, r.trick); draw(); ponder(r.reply); },
       onFail: () => { thinking = false; failed = true; draw(); },
     });
   }
@@ -78,7 +112,7 @@ const play = (() => {
 
   $('new').onclick = () => {
     reset();
-    played = []; names = []; captured = [];
+    played = []; names = []; captured = []; tricks = [];
     game.setFen(game.START);
     draw();
   };
@@ -86,7 +120,7 @@ const play = (() => {
   $('undo').onclick = () => {
     reset();
     // Go back to your previous turn: usually that undoes the engine's move and yours.
-    do { game.unmake(); played.pop(); names.pop(); captured.pop(); } while (game.turn() === 'b');
+    do { game.unmake(); played.pop(); names.pop(); captured.pop(); tricks.pop(); } while (game.turn() === 'b');
     draw();
   };
 
@@ -102,19 +136,26 @@ const play = (() => {
     const d = +$('depth').value, t = TIMES[$('time').value];
     $('depth-text').textContent = d === NO_LIMIT ? 'as far as it can' : plural(d, 'turn');
     $('time-text').textContent = plural(t, 'second');
-    $('ponder').disabled = d !== NO_LIMIT;
-    $('ponder-label').title = d === NO_LIMIT ? '' : 'Only when it looks as far as it can';
-    try { localStorage.setItem('julien-chess', JSON.stringify({ depth: d, time: $('time').value, ponder: $('ponder').checked })); } catch { /* storage is optional */ }
+    $('daring-text').textContent = DARING[$('daring').value].name;
+    document.body.classList.toggle('trickster', tricky());
+    $('ponder').disabled = !unlimited();
+    $('ponder-label').title = unlimited() ? '' : 'Only when it looks as far as it can';
+    try { localStorage.setItem('julien-chess', JSON.stringify({
+        depth: d, time: $('time').value, ponder: $('ponder').checked, style: tricky() ? 'trickster' : 'normal', daring: $('daring').value,
+      })); } catch { /* storage is optional */ }
   }
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem('julien-chess')) || {}; } catch { /* start with the defaults */ }
   $('depth').value = saved.depth ?? NO_LIMIT;
   $('time').value = saved.time ?? 3;
   $('ponder').checked = saved.ponder ?? true;
-  $('depth').oninput = $('time').oninput = $('ponder').onchange = () => {
+  $('daring').value = saved.daring ?? 3;
+  for (const b of document.querySelectorAll('[name=style]')) { b.checked = b.value === (saved.style ?? 'normal'); b.onchange = () => { settingsChanged(); draw(); }; }
+  function settingsChanged() {
     showSettings();
     if (!thinking && (!unlimited() || !$('ponder').checked)) thinker.pause();
-  };
+  }
+  $('depth').oninput = $('time').oninput = $('daring').oninput = $('ponder').onchange = settingsChanged;
   showSettings();
 
   // Don't use up the battery while the page is out of sight.

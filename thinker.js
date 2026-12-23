@@ -14,7 +14,9 @@ function workerMain() {
     for (const m of job.moves) engine.play(m);
     const report = info => postMessage({ id: data.id, info });
     if (job.type === 'think') {
-      postMessage({ id: job.id, info: engine.think({ timeMs: job.timeMs, maxDepth: job.maxDepth, onProgress: report }), done: true });
+      const info = job.tricky ? engine.thinkTricky({ timeMs: job.timeMs, ...job.tricky, onProgress: report })
+        : engine.think({ timeMs: job.timeMs, maxDepth: job.maxDepth, onProgress: report });
+      postMessage({ id: job.id, info, done: true });
     } else slice(job, 0, 0, false);
   };
 
@@ -38,6 +40,7 @@ class Thinker {
 
   /**
    * job: { type: 'think' (one answer) or 'study' (keeps going), start, moves, timeMs, maxDepth }
+   *      and tricky: { allowance, floor } to look for sacrifices, see thinkTricky in engine.js
    * onInfo gets each update; onDone gets the final answer; onFail is called if the engine breaks.
    */
   run(job, { onInfo, onDone, onFail } = {}) {

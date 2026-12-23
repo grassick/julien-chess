@@ -106,3 +106,28 @@ test('thinking in short slices gets just as good an answer', () => {
   }
   assert.equal(info.mate, 2);
 });
+
+test('the trickster', () => {
+  const tricky = (fen, options) => {
+    engine.setFen(fen); engine.resetMemory();
+    const r = engine.thinkTricky({ timeMs: 800, allowance: 250, floor: -300, ...options });
+    assert.equal(engine.getFen(), fen);  // thinking must not disturb the board
+    assert.ok(engine.fromUci(r.move));
+    return r;
+  };
+  // Plays checkmate instead of playing games.
+  assert.equal(tricky('6k1/5ppp/8/8/8/8/5PPP/3R2K1 w - - 0 1').mate, 1);
+  // Nothing to offer: a normal move.
+  assert.equal(tricky('4k3/4p3/8/8/8/8/4P3/4K3 w - - 0 1').trick, undefined);
+  // Legal's mate: leaves the queen to be taken, because then it is checkmate in two.
+  const legal = tricky('rn1qkbnr/ppp2p1p/3p2p1/4p3/2B1P1b1/2N2N2/PPPP1PPP/R1BQK2R w KQkq - 0 5');
+  assert.equal(legal.move, 'f3e5');
+  assert.equal(legal.trick.offers, 'Q');
+  assert.ok(legal.trick.cost <= 250 && legal.trick.looks >= 80);
+  // Never spends more than it is allowed to.
+  for (const fen of ['r1bqk2r/1ppn1ppp/4pn2/p7/1bQ4P/2NP2P1/PP2PPB1/R1B1K1NR b KQkq - 6 10', '3q1rk1/3p2p1/1p6/5n2/3P2R1/3Q1P2/2r3PP/5KNR b - - 1 20'])
+    for (const allowance of [0, 60]) {
+      const r = tricky(fen, { allowance });
+      if (r.trick) assert.ok(r.trick.cost <= allowance, `${r.trick.cost} is more than ${allowance}`);
+    }
+});
