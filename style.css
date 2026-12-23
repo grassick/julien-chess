@@ -103,9 +103,20 @@ fieldset { display: flex; flex-wrap: wrap; column-gap: 1rem; margin: .8rem 0; pa
 legend { font-weight: 600; font-size: .92rem; }
 .hint { margin: 0 0 .6rem; color: var(--muted); font-size: .92rem; }
 
-#sources button { padding: .45rem .2rem; font-size: .88rem; }
+#sources { display: grid; grid-template-columns: 1fr 1fr; }
+#sources button { padding: .45rem .2rem; font-size: .92rem; }
 #sources button[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
-#paste-form, #setup-form { margin-top: 1rem; }
+#paste-form, #setup-form, #chesscom-panel { margin-top: 1rem; }
+#chesscom-name { flex: 1; min-width: 0; font: inherit; padding: .4rem .6rem; color: var(--text); background: var(--page); border: 1px solid var(--edge); border-radius: 6px; }
+#chesscom-form button { flex: none; }
+#chesscom-note { margin: .8rem 0 .4rem; }
+#chesscom-games { margin: 0 0 .6rem; padding: 0; list-style: none; max-height: 26rem; overflow-y: auto; }
+#chesscom-games button { display: grid; grid-template-columns: 3rem 1fr; width: 100%; padding: .45rem .5rem; text-align: left; background: none; border-color: transparent; border-bottom-color: var(--edge); border-radius: 0; }
+#chesscom-games .result { font-weight: 600; }
+#chesscom-games .won { color: var(--accent); }
+#chesscom-games .lost { color: light-dark(#b3261e, #ff9a93); }
+#chesscom-games .who { overflow-wrap: anywhere; }
+#chesscom-games .when { grid-column: 2; color: var(--muted); font-size: .85rem; }
 #review-main { margin-top: 1rem; }
 #review-panel.busy #review-main, .form-open[data-mode=review] #thinking, .form-open[data-mode=review] #move-list { display: none; }
 #palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: .3rem; margin-bottom: .6rem; }
@@ -135,6 +146,7 @@ progress { width: 100%; margin-top: .5rem; accent-color: var(--accent); }
 #summary th[scope=col], #summary td { text-align: right; width: 3.5rem; }
 #summary th[scope=col] { color: var(--muted); }
 #summary .accuracy > * { padding-bottom: .4rem; font-size: 1.1rem; font-weight: 600; }
+#summary .theirs > * { padding-bottom: .4rem; color: var(--muted); }
 #summary .chip { margin: 0 .3rem 0 0; }
 
 input[type=range] { width: 100%; accent-color: var(--accent); display: block; margin-top: .3rem; }

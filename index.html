@@ -13,7 +13,7 @@
   <h1>Julien Chess</h1>
   <div class="choices">
     <button data-go="play"><span class="art" data-piece="N"></span><b>Play</b>You are White, the engine is Black.</button>
-    <button data-go="review"><span class="art" data-piece="q"></span><b>Review</b>Paste a game, set up a position, or try out moves.</button>
+    <button data-go="review"><span class="art" data-piece="q"></span><b>Review</b>Check your chess.com games, paste one, or set up a position.</button>
   </div>
 </section>
 
@@ -52,9 +52,20 @@
 
     <div id="review-panel">
       <div class="buttons" id="sources">
+        <button data-source="chesscom">Chess.com</button>
         <button data-source="paste">Paste game</button>
         <button data-source="setup">Set up</button>
         <button data-source="moves">Play moves</button>
+      </div>
+
+      <div id="chesscom-panel" hidden>
+        <form id="chesscom-form">
+          <label for="chesscom-name">Chess.com username</label>
+          <div class="buttons"><input id="chesscom-name" autocomplete="off" autocapitalize="none" spellcheck="false"><button class="main">Find games</button></div>
+        </form>
+        <p id="chesscom-note" class="hint" role="status"></p>
+        <ul id="chesscom-games"></ul>
+        <div class="buttons"><button id="chesscom-more" hidden>Show older games</button></div>
       </div>
 
       <form id="paste-form" hidden>
@@ -125,6 +136,7 @@
 <script src="engine.js"></script>
 <script src="notation.js"></script>
 <script src="accuracy.js"></script>
+<script src="chesscom.js"></script>
 <script src="thinker.js"></script>
 <script src="board.js"></script>
 <script src="play.js"></script>

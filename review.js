@@ -1,4 +1,4 @@
-/* Reviewing: paste a game, set up a position, or play moves for both sides. */
+/* Reviewing: a game from chess.com, a pasted one, a position you set up, or moves for both sides. */
 'use strict';
 
 const review = (() => {
@@ -13,7 +13,7 @@ const review = (() => {
   ];
 
   let active = false, flipped = false, source = 'moves';
-  let game = null;         // { start, moves, names, taken, white, black, infos }
+  let game = null;         // { start, moves, names, taken, white, black, infos, theirAccuracy }
   let side = null;         // trying something else: { at, moves, names, taken }
   let cursor = 0;          // how many moves of the current line are on the board
   let live = null;         // the analyst's latest thoughts about this position
@@ -37,9 +37,10 @@ const review = (() => {
     for (const m of line().moves.slice(0, cursor)) rules.play(m);
   }
 
-  function load({ start, moves, white, black, problem }) {
+  function load({ start, moves, white, black, problem, theirAccuracy = null, asBlack = false }) {
     stopChecking();
-    game = { start, moves: [], names: [], taken: [], white, black, infos: [] };
+    flipped = asBlack;
+    game = { start, moves: [], names: [], taken: [], white, black, infos: [], theirAccuracy };
     side = null; setup = null;
     rules.setFen(start);
     for (const m of moves) append(game, m);
@@ -245,6 +246,7 @@ const review = (() => {
     const percent = a => a === null ? '–' : `${Math.round(a)}%`;
     $('summary').innerHTML = '<tr><td></td><th scope="col">White</th><th scope="col">Black</th></tr>' +
       `<tr class="accuracy"><th scope="row">Accuracy</th><td>${percent(accuracy.w)}</td><td>${percent(accuracy.b)}</td></tr>` +
+      (game.theirAccuracy ? `<tr class="theirs"><th scope="row">Chess.com says</th><td>${percent(game.theirAccuracy.w)}</td><td>${percent(game.theirAccuracy.b)}</td></tr>` : '') +
       [['Inaccurate', 'inaccuracy', '?!'], ['Mistakes', 'mistake', '?'], ['Blunders', 'blunder', '??']].map(([title, kind, mark]) =>
         `<tr><th scope="row"><b class="chip ${kind}">${mark}</b> ${title}</th><td>${count('w', kind)}</td><td>${count('b', kind)}</td></tr>`).join('');
   }
@@ -349,6 +351,7 @@ const review = (() => {
   // ----- Choosing what to review -----
 
   function openForm(name) {
+    $('chesscom-panel').hidden = name !== 'chesscom';
     $('paste-form').hidden = name !== 'paste';
     $('setup-form').hidden = name !== 'setup';
     $('review-panel').classList.toggle('busy', !!name);
@@ -367,10 +370,10 @@ const review = (() => {
       if (!wasSettingUp) { putOnBoard(); startSetup(rules.getFen()); }
       return;
     }
-    openForm('paste');
+    openForm(source);
     setup = null;
     if (wasSettingUp) update();
-    $('paste-text').focus();
+    $(source === 'paste' ? 'paste-text' : 'chesscom-name').focus();
   };
 
   $('paste-form').onsubmit = e => {
@@ -380,6 +383,49 @@ const review = (() => {
     if (pasted.problem && !pasted.moves.length) { putOnBoard(); $('review-error').textContent = pasted.problem; return; }
     load(pasted);
   };
+
+  // ----- Games from chess.com -----
+
+  const NAME_KEY = 'julien-chess-username', PAGE = 25;
+  let theirGames = null;   // the ChessComGames being listed
+  try { $('chesscom-name').value = localStorage.getItem(NAME_KEY) || ''; } catch { /* storage is optional */ }
+
+  async function listGames() {
+    const mine = theirGames, list = $('chesscom-games');
+    $('chesscom-note').textContent = 'Asking chess.com…';
+    $('chesscom-more').hidden = true;
+    $('review-error').textContent = '';
+    let games = [], problem = '';
+    try { games = await mine.next(PAGE); } catch (e) { problem = e.message; }
+    if (mine !== theirGames) return;  // another name was typed in the meantime
+    if (!problem) try { localStorage.setItem(NAME_KEY, mine.username); } catch { /* storage is optional */ }
+    for (const g of games) list.append(gameRow(g));
+    $('chesscom-note').textContent = problem ? '' : list.children.length ? 'Pick a game to review.' : mine.more ? 'No games in the last few months.' : 'No games found.';
+    $('review-error').textContent = problem;
+    $('chesscom-more').textContent = problem ? 'Try again' : 'Show older games';
+    $('chesscom-more').hidden = problem ? !mine.months : !mine.more;
+  }
+
+  function gameRow(g) {
+    const li = document.createElement('li'), b = document.createElement('button');
+    const add = (cls, text) => b.append(Object.assign(document.createElement('span'), { className: cls, textContent: text }));
+    add(`result ${g.result}`, { won: 'Won', lost: 'Lost', draw: 'Draw' }[g.result]);
+    add('who', `${g.opponent}${g.rating ? ` (${g.rating})` : ''}`);
+    add('when', `${g.date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}, ${g.speed}, you were ${g.you === 'white' ? 'White' : 'Black'}`);
+    b.onclick = () => {
+      load({ ...readGame(g.pgn, rules), theirAccuracy: g.accuracy, asBlack: g.you === 'black' });
+    };
+    li.append(b);
+    return li;
+  }
+
+  $('chesscom-form').onsubmit = e => {
+    e.preventDefault();
+    theirGames = new ChessComGames($('chesscom-name').value);
+    $('chesscom-games').innerHTML = '';
+    listGames();
+  };
+  $('chesscom-more').onclick = listGames;
 
   $('first').onclick = () => goTo(0);
   $('back').onclick = () => goTo(cursor - 1);
