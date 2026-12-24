@@ -41,6 +41,7 @@
         <button id="review-this">Review it</button>
       </div>
       <div id="tricks" hidden></div>
+      <div id="weird" hidden></div>
       <h2>Playing style</h2>
       <div class="switch" role="radiogroup" aria-label="Playing style">
         <label><input type="radio" name="style" value="normal" checked><span>Normal</span></label>
@@ -50,6 +51,10 @@
         <input type="range" id="daring" min="1" max="5" step="1" value="3">
       </label>
       <p class="hint for-trickster">Likes moves that look like blunders but aren't, especially sacrifices. Its thoughts stay secret until the game ends.</p>
+      <div class="for-trickster"><div id="weird-setting">
+        <label class="check"><input type="checkbox" id="weird-on"> Weird moves</label>
+        <p class="hint">Picks a secret joke for the whole game. Can you guess it at the end?</p>
+      </div></div>
       <h2>Engine strength</h2>
       <label class="for-normal">Looks ahead <output id="depth-text"></output>
         <input type="range" id="depth" min="1" max="9" step="1">
@@ -149,6 +154,7 @@
 <script src="chesscom.js"></script>
 <script src="thinker.js"></script>
 <script src="board.js"></script>
+<script src="weird.js"></script>
 <script src="play.js"></script>
 <script src="review.js"></script>
 <script src="app.js"></script>

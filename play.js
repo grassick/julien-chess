@@ -35,8 +35,9 @@ const play = (() => {
     });
     const over = game.status() !== 'playing';
     document.body.classList.toggle('secret', tricky() && !over);
-    showMoves(names, 'w', 1, { labels: over ? tricks.map(t => t && { kind: 'trick', mark: '!?' }) : [] });
+    showMoves(names, 'w', 1, { labels: over ? tricks.map((t, i) => t ? { kind: 'trick', mark: '!?' } : weird.label(i)) : [] });
     showTricks(over);
+    weird.show(over, played.length, draw);
     showPlayers({ name: 'You' }, { name: 'Engine' }, takenBy(captured, 'w'));
     showThinking(latest);
     $('undo').disabled = $('review-this').disabled = !played.length;
@@ -86,10 +87,10 @@ const play = (() => {
     thinker.run({
       type: 'think', start: game.START, moves: played,
       timeMs: TIMES[$('time').value] * 1000, maxDepth: unlimited() ? 64 : +$('depth').value,
-      tricky: tricky() ? { allowance: Math.min(allowance, total - spent), floor } : null,
+      tricky: tricky() ? { allowance: Math.min(allowance, total - spent), floor, jokes: weird.plan(game, played, $('daring').value) } : null,
     }, {
       onInfo: r => { latest = r; if (active) showThinking(r); },
-      onDone: r => { thinking = false; record(r.move, r.trick); draw(); ponder(r.reply); },
+      onDone: r => { thinking = false; weird.note(played.length, r.move, r.joke); record(r.move, r.trick); draw(); ponder(r.reply); },
       onFail: () => { thinking = false; failed = true; draw(); },
     });
   }
@@ -115,6 +116,7 @@ const play = (() => {
   $('new').onclick = () => {
     reset();
     played = []; names = []; captured = []; tricks = [];
+    weird.reset();
     game.setFen(game.START);
     draw();
   };

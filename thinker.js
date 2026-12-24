@@ -40,7 +40,7 @@ class Thinker {
 
   /**
    * job: { type: 'think' (one answer) or 'study' (keeps going), start, moves, timeMs, maxDepth }
-   *      and tricky: { allowance, floor } to look for tricks, see thinkTricky in engine.js
+   *      and tricky: { allowance, floor, jokes } to look for tricks, see thinkTricky in engine.js
    * onInfo gets each update; onDone gets the final answer; onFail is called if the engine breaks.
    */
   run(job, { onInfo, onDone, onFail } = {}) {

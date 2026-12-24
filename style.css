@@ -119,6 +119,10 @@ body.secret[data-mode=play] .bar { visibility: hidden; }
 #tricks ul { margin: .3rem 0 0; padding-left: 1.1rem; }
 #tricks li { margin: .25rem 0; }
 .trick { background: #7446a8; }
+.joke { background: #1f6f8c; }
+#weird { margin-top: .9rem; font-size: .92rem; }
+#weird button { display: block; width: 100%; margin-top: .35rem; padding: .4rem .6rem; text-align: left; }
+#weird p { margin: .3rem 0 0; }
 
 #paste-form, #setup-form, #chesscom-panel { margin-top: 1rem; }
 #chesscom-name { flex: 1; min-width: 0; font: inherit; padding: .4rem .6rem; color: var(--text); background: var(--page); border: 1px solid var(--edge); border-radius: 6px; }
