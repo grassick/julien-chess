@@ -67,6 +67,7 @@ function createEngine() {
   // History, for taking moves back and for spotting repeated positions.
   const MAX_HISTORY = 4096;
   let histLen = 0;
+  let searchStart = 0;                   // histLen where the search began: before it is the real game
   const hMove = new Int32Array(MAX_HISTORY), hCastling = new Uint8Array(MAX_HISTORY);
   const hEp = new Int16Array(MAX_HISTORY), hHalf = new Int32Array(MAX_HISTORY);
   const hKeyLo = new Int32Array(MAX_HISTORY), hKeyHi = new Int32Array(MAX_HISTORY);
@@ -293,6 +294,18 @@ function createEngine() {
     for (let i = histLen - 4, stop = Math.max(0, histLen - halfmoves); i >= stop; i -= 2)
       if (hKeyLo[i] === keyLo && hKeyHi[i] === keyHi) n++;
     return n;
+  }
+
+  /**
+   * Should the search call this position a draw? Yes if it repeats one from the
+   * line being explored: whoever wanted that can do it again. But going back once
+   * to a position from the real game is not a draw yet: that takes three times.
+   */
+  function drawnByRepetition() {
+    let seen = 0;
+    for (let i = histLen - 4, stop = Math.max(0, histLen - halfmoves); i >= stop; i -= 2)
+      if (hKeyLo[i] === keyLo && hKeyHi[i] === keyHi && (i >= searchStart || ++seen === 2)) return true;
+    return false;
   }
 
   /** Neither side can ever give checkmate (king against king and at most one minor piece). */
@@ -942,7 +955,7 @@ function createEngine() {
   function search(depth, alpha, beta, ply, canPass) {
     pvLen[ply] = 0;
     if (ply > 0) {
-      if (insufficientMaterial() || repetitions() > 0) return 0;
+      if (insufficientMaterial() || drawnByRepetition()) return 0;
       if (halfmoves >= 100) return inCheck() && !legalMoves().length ? -MATE + ply : 0;
       // A quicker checkmate has already been found elsewhere.
       alpha = Math.max(alpha, -MATE + ply); beta = Math.min(beta, MATE - ply - 1);
@@ -1077,7 +1090,7 @@ function createEngine() {
     const started = now(), all = legalMoves();
     if (!all.length) return null;
     if (!ttKey) resetMemory();
-    nodes = 0; stopped = false;
+    nodes = 0; stopped = false; searchStart = histLen;
     if (resume && result) { deadline = started + timeMs; nodeLimit = maxNodes; }
     else {
       age = age + 1 & 255;

@@ -71,6 +71,29 @@ test('game endings', () => {
   assert.equal(end('7k/8/6K1/8/8/8/8/R7 w - - 99 80', ['a1a2']), 'fifty');
 });
 
+test('going back to an earlier position is only a draw the third time', () => {
+  // White is a rook down, and can go back to where the game started.
+  const dance = ['g8f8', 'f1g1', 'f8g8', 'g1f1'];
+  const score = moves => {
+    engine.setFen('6k1/5ppp/8/8/8/8/r7/5K2 b - - 0 1'); engine.resetMemory();
+    for (const m of moves) assert.ok(engine.play(m), m);
+    return engine.think({ timeMs: 1e9, maxNodes: 20000 }).score;
+  };
+  assert.ok(score(dance.slice(0, 3)) < -500);
+  assert.equal(Math.abs(score([...dance, ...dance.slice(0, 3)])), 0);
+});
+
+test('a winning move is not a blunder because the opponent can go back once', () => {
+  // From a real game: the review used to call the last move, 50. Nb1, a blunder.
+  const moves = `d2d4 g8f6 c2c4 e7e6 g1f3 d7d5 g2g3 f8e7 f1g2 e8g8 e1g1 c7c5 c4d5 e6d5 b1c3 b8c6 d4c5 e7c5 c3a4 c5d6 c1e3 f8e8 a4c3 d6c7 e3g5
+    c7b6 g5f6 d8f6 d1d5 c8g4 a1d1 a8d8 d5c4 g4e6 c4a4 h7h6 e2e3 d8d1 f1d1 e8d8 a2a3 g7g6 a4c2 d8c8 f3d2 c6a5 h2h4 f6e5 d2f3 e5f5
+    c2f5 e6f5 f3d4 b6d4 d1d4 f5e6 g2f3 g8g7 g1f1 b7b6 f3e2 a5c6 d4d2 c6e5 f2f4 e5c4 e2c4 c8c4 e3e4 h6h5 f1f2 c4c8 f2e3 e6h3 d2d5
+    g7f8 d5d3 h3e6 c3b5 a7a5 d3c3 c8c3 b5c3 f8e7 c3a4 e7d6 a4b6 d6c5 b6d5 a5a4 e3d3 e6g4 d5c3 g4d7 c3b1 d7g4 b1d2 g4d1 d2b1`;
+  engine.setFen(engine.START); engine.resetMemory();
+  for (const m of moves.split(/\s+/)) assert.ok(engine.play(m), m);
+  assert.ok(engine.think({ timeMs: 1e9, maxNodes: 200000 }).score > 100);
+});
+
 test('move names', () => {
   const name = (fen, move) => { engine.setFen(fen); return engine.san(engine.fromUci(move)); };
   assert.equal(name('4k3/8/8/8/8/8/8/R3K2R w KQ - 0 1', 'e1c1'), 'O-O-O');
