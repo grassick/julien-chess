@@ -103,7 +103,7 @@ fieldset { display: flex; flex-wrap: wrap; column-gap: 1rem; margin: .8rem 0; pa
 legend { font-weight: 600; font-size: .92rem; }
 .hint { margin: 0 0 .6rem; color: var(--muted); font-size: .92rem; }
 
-#sources { display: grid; grid-template-columns: 1fr 1fr; }
+#sources, #game-buttons { display: grid; grid-template-columns: 1fr 1fr; }
 #sources button { padding: .45rem .2rem; font-size: .92rem; }
 #sources button[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
 body:not(.trickster) .for-trickster, body.trickster .for-normal { display: none; }

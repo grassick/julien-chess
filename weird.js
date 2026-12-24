@@ -1,6 +1,6 @@
 /*
  * Weird moves: the trickster picks a secret joke for the game and sticks with it.
- * At the end, you get to guess what it was.
+ * At the end, or whenever you ask, you get to guess what it is.
  *
  * This only decides which moves fit the joke. The engine (see `jokes` in thinkTricky)
  * makes sure that they do not cost too much.
@@ -77,20 +77,23 @@ function allowanceFor(theme, jokes, played, daring, spent) {
 
 const weird = typeof document === 'undefined' ? null : (() => {
   const ENOUGH = 3;    // with fewer moves than this that fit, there is nothing to guess
+  const GIVE_UP = '-';
   const box = $('weird'), toggle = $('weird-on');
-  let theme = null, last = '', guess = '';
+  let theme = null, last = '';
+  let asked = false;   // whether you want to know before the game is over
+  let guess = '';      // the name of a theme, or GIVE_UP
+  let isOut = false;   // whether the secret is out
   let notes = [];      // for each of its moves: { fits, cost }
   let offered = [];
 
   const spent = () => notes.reduce((sum, n) => sum + (n ? n.cost : 0), 0);
-  const known = () => !!guess || notes.filter(n => n?.fits).length < ENOUGH;
 
   $('weird-setting').hidden = !WEIRD;
   try { toggle.checked = localStorage.getItem('julien-chess-weird') !== 'off'; } catch { /* storage is optional */ }
   toggle.onchange = () => { try { localStorage.setItem('julien-chess-weird', toggle.checked ? 'on' : 'off'); } catch { /* same */ } };
 
   return {
-    reset() { theme = null; guess = ''; notes = []; },
+    reset() { theme = null; guess = ''; notes = []; asked = isOut = false; },
 
     /** What to ask of the engine for its next move, or null for no jokes. */
     plan(game, played, daring) {
@@ -110,28 +113,35 @@ const weird = typeof document === 'undefined' ? null : (() => {
     note(i, move, joke) { notes[i] = { fits: offered.some(o => o.move === move && o.fits), cost: joke ? joke.cost : 0 }; },
 
     /** A mark for move number `i` in the list of moves, once the secret is out. */
-    label: i => theme && known() && notes[i]?.fits ? { kind: 'joke', mark: '☺' } : null,
+    label: i => isOut && notes[i]?.fits ? { kind: 'joke', mark: '☺' } : null,
 
-    /** When the game is over: ask for a guess, then tell. */
+    /** When the game is over, or when you ask for it: let you guess, then tell. */
     show(over, count, redraw) {
       const mine = notes.slice(0, count).filter(Boolean), fitting = mine.filter(n => n.fits).length;
-      box.hidden = !over || !theme || !mine.length;
+      box.hidden = !theme || !mine.length;
+      isOut = !box.hidden && (guess !== '' || (over && fitting < ENOUGH));
       if (box.hidden) return;
       box.innerHTML = '';
-      const say = (tag, textContent) => box.append(Object.assign(document.createElement(tag), { textContent }));
-      if (!known()) {
-        say('b', 'It played a secret joke this game. What was it?');
-        for (const t of THEMES) {
-          const b = document.createElement('button');
-          b.append(Object.assign(document.createElement('b'), { textContent: t.name }), ` ${t.joke}`);
-          b.onclick = () => { guess = t.name; redraw(); };
-          box.append(b);
-        }
+      const bold = textContent => Object.assign(document.createElement('b'), { textContent });
+      const button = (content, onclick) => {
+        const b = document.createElement('button');
+        b.append(...content);
+        b.onclick = () => { onclick(); redraw(); };
+        box.append(b);
+      };
+      if (!isOut && !over && !asked) { button(['Reveal the secret joke'], () => { asked = true; }); return; }
+      if (!isOut) {
+        box.append(bold('What do you think its secret joke is?'));
+        for (const t of THEMES) button([bold(t.name), ` ${t.joke}`], () => { guess = t.name; });
+        button(['Just tell me'], () => { guess = GIVE_UP; });
+        if (!over) button(['Not yet, keep playing'], () => { asked = false; });
         return;
       }
-      if (guess) say('b', guess === theme.name ? 'You got it!' : `Not ${guess}!`);
-      say('p', `The secret joke was ${theme.name}: ${theme.joke}. ${fitting ? `${fitting} of its ${mine.length} moves fit` : 'It never got the chance'}` +
-        `${spent() >= 10 ? `, and it gave up about ${(spent() / 100).toFixed(1)} pawns for it` : ''}.`);
+      if (guess && guess !== GIVE_UP) box.append(bold(guess === theme.name ? 'You got it!' : `Not ${guess}!`));
+      const cost = mine.reduce((sum, n) => sum + n.cost, 0);
+      const chance = fitting ? `${fitting} of its ${mine.length} moves fit` : over ? 'None of its moves really fit' : 'None of its moves really fit yet';
+      box.append(Object.assign(document.createElement('p'), { textContent:
+        `The secret joke is ${theme.name}: ${theme.joke}. ${chance}${cost >= 10 ? `, and it gave up about ${(cost / 100).toFixed(1)} pawns for it` : ''}.` }));
     },
   };
 })();

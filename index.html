@@ -35,9 +35,10 @@
 
     <div id="play-panel">
       <p id="status" class="status" role="status"></p>
-      <div class="buttons">
+      <div class="buttons" id="game-buttons">
         <button id="new">New game</button>
         <button id="undo">Undo</button>
+        <button id="resign">Resign</button>
         <button id="review-this">Review it</button>
       </div>
       <div id="tricks" hidden></div>
@@ -53,7 +54,7 @@
       <p class="hint for-trickster">Likes moves that look like blunders but aren't, especially sacrifices. Its thoughts stay secret until the game ends.</p>
       <div class="for-trickster"><div id="weird-setting">
         <label class="check"><input type="checkbox" id="weird-on"> Weird moves</label>
-        <p class="hint">Picks a secret joke for the whole game. Can you guess it at the end?</p>
+        <p class="hint">Picks a secret joke for the whole game. Can you guess it?</p>
       </div></div>
       <h2>Engine strength</h2>
       <label class="for-normal">Looks ahead <output id="depth-text"></output>

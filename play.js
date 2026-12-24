@@ -22,10 +22,12 @@ const play = (() => {
   let names = [];         // the same moves in chess notation, such as "e4"
   let captured = [];      // what each move captured ('' if nothing)
   let tricks = [];        // for each move, the trick it was (or null)
-  let thinking = false, active = false, latest = null, failed = false;
+  let thinking = false, active = false, latest = null, failed = false, resigned = false;
 
   const tricky = () => document.querySelector('[name=style]:checked').value === 'trickster';
   const unlimited = () => tricky() || +$('depth').value === NO_LIMIT;
+
+  const isOver = () => resigned || game.status() !== 'playing';
 
   function draw() {
     if (!active) return;
@@ -33,14 +35,15 @@ const play = (() => {
       pieceAt: game.pieceAt, last: played.at(-1),
       check: game.inCheck() ? game.kingSquare(game.turn()) : '',
     });
-    const over = game.status() !== 'playing';
+    const over = isOver();
     document.body.classList.toggle('secret', tricky() && !over);
-    showMoves(names, 'w', 1, { labels: over ? tricks.map((t, i) => t ? { kind: 'trick', mark: '!?' } : weird.label(i)) : [] });
-    showTricks(over);
     weird.show(over, played.length, draw);
+    showMoves(names, 'w', 1, { labels: tricks.map((t, i) => over && t ? { kind: 'trick', mark: '!?' } : weird.label(i)) });
+    showTricks(over);
     showPlayers({ name: 'You' }, { name: 'Engine' }, takenBy(captured, 'w'));
     showThinking(latest);
     $('undo').disabled = $('review-this').disabled = !played.length;
+    $('resign').disabled = over || !played.length;
     $('status').textContent = statusText();
   }
 
@@ -48,6 +51,7 @@ const play = (() => {
     const status = game.status();
     if (status === 'checkmate') return game.turn() === 'b' ? 'Checkmate. You win!' : 'Checkmate. The engine wins.';
     if (status !== 'playing') return ENDINGS[status];
+    if (resigned) return 'You resigned. The engine wins.';
     if (failed) return 'The engine stopped working. Press Undo and try again.';
     if (thinking) return 'Engine is thinking…';
     return game.inCheck() ? 'You are in check!' : 'Your move.';
@@ -101,12 +105,12 @@ const play = (() => {
    * With a depth limit this would make it stronger than you asked for, so it waits.
    */
   function ponder(reply) {
-    if (!$('ponder').checked || !unlimited() || !reply || document.hidden || game.status() !== 'playing') return;
+    if (!$('ponder').checked || !unlimited() || !reply || document.hidden || isOver()) return;
     thinker.run({ type: 'study', start: game.START, moves: [...played, reply], timeMs: PONDER_MS });
   }
 
   const player = {
-    movesFrom: square => thinking || failed || game.turn() !== 'w' || game.status() !== 'playing' ? []
+    movesFrom: square => thinking || failed || game.turn() !== 'w' || isOver() ? []
       : game.legalMoves().map(game.uci).filter(m => m.startsWith(square)),
     onMove(text) { record(text); askEngine(); draw(); },
   };
@@ -115,14 +119,20 @@ const play = (() => {
 
   $('new').onclick = () => {
     reset();
+    resigned = false;
     played = []; names = []; captured = []; tricks = [];
     weird.reset();
     game.setFen(game.START);
     draw();
   };
 
+  $('resign').onclick = () => { reset(); resigned = true; draw(); };
+
   $('undo').onclick = () => {
     reset();
+    const wasResigned = resigned;
+    resigned = false;
+    if (wasResigned && game.turn() === 'w') { draw(); return; }  // changed your mind: just play on
     // Go back to your previous turn: usually that undoes the engine's move and yours.
     do { game.unmake(); played.pop(); names.pop(); captured.pop(); tricks.pop(); } while (game.turn() === 'b');
     draw();
