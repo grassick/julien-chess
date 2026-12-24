@@ -124,6 +124,15 @@ test('the trickster', () => {
   assert.equal(legal.move, 'f3e5');
   assert.equal(legal.trick.offers, 'Q');
   assert.ok(legal.trick.cost <= 250 && legal.trick.looks >= 80);
+  // With no sacrifice to be had, a move that only looks bad will do...
+  const quiet = tricky('rnbqr1k1/1p2bppp/2pp4/8/1B1Pn3/P3QN1P/2P2PP1/1R2KB1R b K - 1 15', { allowance: 100 });
+  assert.equal(quiet.move, 'e7g5');
+  assert.equal(quiet.trick.offers, '');
+  assert.ok(quiet.trick.cost <= 34 && quiet.trick.looks >= 80);
+  // ...but not when almost any move works, or when it is an ordinary capture.
+  assert.equal(tricky('8/8/8/RKP5/4kb2/6p1/8/8 w - - 0 61').trick, undefined);
+  const takes = tricky('r4rk1/1q1n1pp1/3b1n1p/1Np1p3/p1Pp3P/1N2B1P1/PP2PP2/R2Q1RK1 b - - 1 19');
+  assert.ok(!takes.trick || takes.move !== 'a4b3');
   // Never spends more than it is allowed to.
   for (const fen of ['r1bqk2r/1ppn1ppp/4pn2/p7/1bQ4P/2NP2P1/PP2PPB1/R1B1K1NR b KQkq - 6 10', '3q1rk1/3p2p1/1p6/5n2/3P2R1/3Q1P2/2r3PP/5KNR b - - 1 20'])
     for (const allowance of [0, 60]) {

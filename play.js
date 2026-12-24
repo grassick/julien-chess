@@ -21,7 +21,7 @@ const play = (() => {
   let played = [];        // moves so far, such as "e2e4"
   let names = [];         // the same moves in chess notation, such as "e4"
   let captured = [];      // what each move captured ('' if nothing)
-  let tricks = [];        // for each move, the sacrifice it was (or null)
+  let tricks = [];        // for each move, the trick it was (or null)
   let thinking = false, active = false, latest = null, failed = false;
 
   const tricky = () => document.querySelector('[name=style]:checked').value === 'trickster';
@@ -61,7 +61,9 @@ const play = (() => {
       if (!t) return;
       const cost = t.instead === names[i] ? 'It was also the best move!'
         : t.cost < 10 ? `It was just as good as ${t.instead}.` : `It cost about ${(t.cost / 100).toFixed(1)} pawns compared with ${t.instead}.`;
-      const text = `${(i >> 1) + 1}… ${names[i]} offered a ${PIECE_NAMES[t.offers.toLowerCase()]}. ${cost}`;
+      const how = t.offers ? `offered a ${PIECE_NAMES[t.offers.toLowerCase()]}`
+        : t.looks >= 900 ? 'looked like a disaster' : `looked like a mistake worth about ${(t.looks / 100).toFixed(1)} pawns`;
+      const text = `${(i >> 1) + 1}… ${names[i]} ${how}. ${cost}`;
       list.append(Object.assign(document.createElement('li'), { textContent: text }));
     });
     box.innerHTML = `<b>${list.children.length ? 'Its tricks this game' : 'It found no good tricks this game.'}</b>`;

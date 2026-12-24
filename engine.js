@@ -1122,11 +1122,13 @@ function createEngine() {
     };
   }
 
-  // ----- The trickster: prefers sacrifices that look like blunders but work -----
+  // ----- The trickster: plays moves that look like blunders but work, best of all sacrifices -----
 
   const GLANCE_DEPTH = 3;        // what a quick look sees: its move, your reply, its next move
   const LOOKS_BAD = 80;          // how much worse than the best-looking move a trick must seem
-  const MIN_OFFER = 100;         // the least it must give up: a pawn
+  const MIN_OFFER = 100;         // giving up at least a pawn makes it a sacrifice
+  const TOO_EMPTY = 8;           // with fewer pieces left than this (a queen is 4, a rook 2), only sacrifices
+  const TOO_EASY = 4;            // if more moves than this look bad but work, none of them is clever
 
   /** What the opponent can win right after `m`, minus what `m` itself captured. */
   function materialOffered(m) {
@@ -1143,11 +1145,13 @@ function createEngine() {
   }
 
   /**
-   * Like `think`, but look for a sacrifice that is nearly as good as the best move.
-   *   allowance  the most that giving up a whole piece may cost, compared with
-   *              the best move (giving up a pawn may cost a third of that)
+   * Like `think`, but look for a move that seems bad at a glance and is nearly as
+   * good as the best move. Sacrifices come first; other moves only if none works.
+   *   allowance  the most that giving up a whole piece may cost, compared with the
+   *              best move (giving up a pawn, or nothing, may cost a third of that)
    *   floor      never end up worse than this because of a trick
-   * If there is a good one, the answer has `trick`: what it offers and what it costs.
+   * If there is a good one, the answer has `trick`: what it offers (`offers` is ''
+   * if it is not a sacrifice), how much worse it looks, and what it costs.
    */
   function thinkTricky({ timeMs = 1000, allowance = 30, floor = -50, onProgress = null } = {}) {
     const started = now();
@@ -1158,22 +1162,24 @@ function createEngine() {
     if (normal.score >= 200) floor = Math.max(floor, normal.score >> 1);
 
     nodes = 0; stopped = false; deadline = started + timeMs; nodeLimit = Infinity;
-    // Which moves give something up, and look bad at a glance?
+    // Which moves look bad at a glance?
     const calm = normal.score < floor || normal.depth < 8;  // already in trouble, or not enough time to be sure
-    const offers = calm ? [] : legalMoves().map(m => ({ m, ...materialOffered(m) })).filter(o => o.amount >= MIN_OFFER);
+    let tricks = calm ? [] : legalMoves().map(m => ({ m, ...materialOffered(m) }));
     glancing = thorough = true;
-    const bestLooking = offers.length ? search(GLANCE_DEPTH, -INF, INF, 0, false) : 0;
-    for (const o of offers) {
+    const bestLooking = tricks.length ? search(GLANCE_DEPTH, -INF, INF, 0, false) : 0;
+    for (const o of tricks) {
       make(o.m);
       played[0] = NONE;
       o.gap = bestLooking + search(GLANCE_DEPTH - 1, -INF, INF, 1, true);
       unmake();
+      o.sacrifice = o.amount >= MIN_OFFER;
+      o.least = Math.max(normal.score - Math.round(allowance * (o.sacrifice ? Math.min(1, o.amount / 300) : 1 / 3)), floor);
     }
     glancing = thorough = false;
-    let tricks = offers.filter(o => o.gap >= LOOKS_BAD).sort((a, b) => b.gap + b.amount / 2 - a.gap - a.amount / 2);
+    // (Unless it is a sacrifice, everyone sees why you would capture or promote.)
+    tricks = tricks.filter(o => o.gap >= LOOKS_BAD && (o.sacrifice || !(capOf(o.m) || promoOf(o.m)))).sort((a, b) => b.gap + b.amount / 2 - a.gap - a.amount / 2);
 
     const most = normal.score + 50;
-    for (const o of offers) o.least = Math.max(normal.score - Math.round(allowance * Math.min(1, o.amount / 300)), floor);
     const tryMove = (o, depth, low, high) => {
       make(o.m);
       played[0] = NONE;
@@ -1184,17 +1190,31 @@ function createEngine() {
     };
     // Most are simply blunders. Asking only "is it good enough?" is quick, but it has to
     // be as deep as for the normal move: a shallower look would miss the best tricks.
-    tricks = tricks.filter(o => !stopped && (o.m === normal.move || tryMove(o, normal.depth, o.least - 1, o.least).score >= o.least) && !stopped);
-    // Then get the exact score of the ones that work, the most shocking one first.
-    for (const o of tricks) {
-      const found = o.m === normal.move ? { ...o, score: normal.score, line: normal.line } : tryMove(o, normal.depth, o.least - 1, most);
-      if (stopped) break;
-      if (found.score < o.least) continue;
-      result = { move: o.m, score: found.score, depth: normal.depth, line: found.line };
+    const works = o => !stopped && (o.m === normal.move || tryMove(o, normal.depth, o.least - 1, o.least).score >= o.least) && !stopped;
+    // Get the exact score of the ones that work, the most shocking one first.
+    const pick = working => {
+      for (const o of working) {
+        const found = o.m === normal.move ? { ...o, score: normal.score, line: normal.line } : tryMove(o, normal.depth, o.least - 1, most);
+        if (stopped) return null;
+        if (found.score >= o.least) return found;
+      }
+      return null;
+    };
+    let trick = pick(tricks.filter(o => o.sacrifice && works(o)));
+    if (!trick && phase >= TOO_EMPTY) {
+      const working = [];
+      for (const o of tricks) {
+        if (!o.sacrifice && works(o)) working.push(o);
+        if (stopped || working.length > TOO_EASY) break;
+      }
+      if (!stopped && working.length <= TOO_EASY) trick = pick(working);
+    }
+    if (trick) {
+      result = { move: trick.m, score: trick.score, depth: normal.depth, line: trick.line };
       nodes += normalNodes;
       return { ...report(started), trick: {
-        offers: LETTERS[o.piece], amount: o.amount, looks: Math.min(o.gap, 2000),
-        cost: Math.max(0, normal.score - found.score), instead: san(normal.move),
+        offers: trick.sacrifice ? LETTERS[trick.piece] : '', amount: trick.sacrifice ? trick.amount : 0, looks: Math.min(trick.gap, 2000),
+        cost: Math.max(0, normal.score - trick.score), instead: san(normal.move),
       } };
     }
     // No trick this time: spend what is left of the time on finding the best move.
