@@ -1,4 +1,4 @@
-/* Reading a pasted game: PGN files, plain move lists, or a position (FEN). */
+/* Reading a pasted game: PGN files, plain move lists, or a position (FEN). And writing PGN. */
 'use strict';
 
 const FIGURINES = { '♔': 'K', '♕': 'Q', '♖': 'R', '♗': 'B', '♘': 'N', '♚': 'K', '♛': 'Q', '♜': 'R', '♝': 'B', '♞': 'N', '♙': '', '♟': '' };
@@ -67,4 +67,26 @@ function readGame(text, engine) {
   return game;
 }
 
-if (typeof module !== 'undefined') module.exports = { readGame, findMove };
+/** How a game stands in PGN, with the engine at its last position: '1-0', '0-1', '1/2-1/2', or '*' if it is not over. */
+function resultOf(engine) {
+  const status = engine.status();
+  return status === 'playing' ? '*' : status !== 'checkmate' ? '1/2-1/2' : engine.turn() === 'w' ? '0-1' : '1-0';
+}
+
+/** Write a game as PGN, which other chess programs and websites can read. `names` are its moves, such as "Nf3". */
+function writeGame({ start, names, white, black, result, date = '????.??.??' }, standardStart) {
+  const headers = { Event: 'Julien Chess', Site: '?', Date: date, Round: '-', White: white || '?', Black: black || '?', Result: result };
+  if (start !== standardStart) Object.assign(headers, { SetUp: '1', FEN: start });
+  const [, turn, , , , number] = start.split(' '), offset = turn === 'b' ? 1 : 0, lines = [''];
+  const words = names.flatMap((name, i) => {
+    const n = (+number || 1) + ((i + offset) >> 1);
+    return (i + offset) % 2 === 0 ? [`${n}.`, name] : i === 0 ? [`${n}...`, name] : [name];
+  });
+  for (const word of [...words, result]) {
+    const line = lines.at(-1);
+    if (line.length + word.length >= 80) lines.push(word); else lines[lines.length - 1] = line ? `${line} ${word}` : word;
+  }
+  return Object.entries(headers).map(([k, v]) => `[${k} "${v.replace(/["\\]/g, "'")}"]\n`).join('') + `\n${lines.join('\n')}\n`;
+}
+
+if (typeof module !== 'undefined') module.exports = { readGame, findMove, writeGame, resultOf };

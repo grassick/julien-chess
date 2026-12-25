@@ -52,6 +52,7 @@
         <input type="range" id="daring" min="1" max="5" step="1" value="3">
       </label>
       <p class="hint for-trickster">Likes moves that look like blunders but aren't, especially sacrifices. Its thoughts stay secret until the game ends.</p>
+      <label class="check for-trickster"><input type="checkbox" id="show-bar"> Show who is winning</label>
       <div class="for-trickster"><div id="weird-setting">
         <label class="check"><input type="checkbox" id="weird-on"> Weird moves</label>
         <select id="weird-theme" aria-label="Which joke"><option value="">Surprise me</option></select>
@@ -144,6 +145,7 @@
     <div id="move-list">
       <h2>Moves</h2>
       <ol id="moves"></ol>
+      <div class="buttons"><button id="copy-game">Copy game (PGN)</button></div>
     </div>
   </aside>
 </main>

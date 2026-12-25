@@ -267,6 +267,7 @@ function showMoves(names, first, number, { current = names.length, labels = [], 
     }
     list.append(li);
   }
+  $('copy-game').disabled = !names.length;
   const now = list.querySelector('.current');
   if (now) list.scrollTop = now.offsetTop - list.offsetTop - list.clientHeight / 2;
   else list.scrollTop = onPick ? 0 : list.scrollHeight;

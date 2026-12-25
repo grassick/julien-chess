@@ -451,5 +451,13 @@ const review = (() => {
       else update();
     },
     leave() { active = false; analyst.pause(); },
+    /** The game itself, without your own ideas beside it. */
+    pgn() {
+      rules.setFen(game.start);
+      for (const m of game.moves) rules.play(m);
+      const result = resultOf(rules);
+      putOnBoard();
+      return writeGame({ ...game, result }, rules.START);
+    },
   };
 })();

@@ -108,7 +108,7 @@ legend { font-weight: 600; font-size: .92rem; }
 #sources button[aria-expanded=true] { border-color: var(--accent); color: var(--accent); }
 body:not(.trickster) .for-trickster, body.trickster .for-normal { display: none; }
 body.secret[data-mode=play] #thinking { display: none; }
-body.secret[data-mode=play] .bar { visibility: hidden; }
+body.secret:not(.show-bar)[data-mode=play] .bar { visibility: hidden; }
 .switch { display: flex; gap: .3rem; padding: .25rem; background: var(--page); border-radius: 8px; }
 .switch label { flex: 1; margin: 0; text-align: center; cursor: pointer; }
 .switch input { position: absolute; opacity: 0; }
@@ -176,6 +176,7 @@ dt { color: var(--muted); white-space: nowrap; }
 dd { margin: 0; text-align: right; }
 #line { min-height: 2.9em; }
 #moves { margin: 0; padding: 0; list-style: none; max-height: 11rem; overflow-y: auto; font-size: .92rem; }
+#move-list .buttons { margin-top: .6rem; }
 #moves li { display: grid; grid-template-columns: 2.4rem 1fr 1fr; padding: .1rem 0; }
 #moves button, #side-line button { flex: none; padding: .05rem .35rem; margin-left: -.35rem; text-align: left; background: none; border-color: transparent; border-radius: 4px; }
 #moves .current, #side-line .current { background: #f2c84b66; font-weight: 600; }

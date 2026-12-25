@@ -152,10 +152,11 @@ const play = (() => {
     $('time-text').textContent = plural(t, 'second');
     $('daring-text').textContent = DARING[$('daring').value].name;
     document.body.classList.toggle('trickster', tricky());
+    document.body.classList.toggle('show-bar', $('show-bar').checked);
     $('ponder').disabled = !unlimited();
     $('ponder-label').title = unlimited() ? '' : 'Only when it looks as far as it can';
     try { localStorage.setItem('julien-chess', JSON.stringify({
-        depth: d, time: $('time').value, ponder: $('ponder').checked, style: tricky() ? 'trickster' : 'normal', daring: $('daring').value,
+        depth: d, time: $('time').value, ponder: $('ponder').checked, style: tricky() ? 'trickster' : 'normal', daring: $('daring').value, bar: $('show-bar').checked,
       })); } catch { /* storage is optional */ }
   }
   let saved = {};
@@ -164,12 +165,13 @@ const play = (() => {
   $('time').value = saved.time ?? 3;
   $('ponder').checked = saved.ponder ?? true;
   $('daring').value = saved.daring ?? 3;
+  $('show-bar').checked = saved.bar ?? false;
   for (const b of document.querySelectorAll('[name=style]')) { b.checked = b.value === (saved.style ?? 'normal'); b.onchange = () => { settingsChanged(); draw(); }; }
   function settingsChanged() {
     showSettings();
     if (!thinking && (!unlimited() || !$('ponder').checked)) thinker.pause();
   }
-  $('depth').oninput = $('time').oninput = $('daring').oninput = $('ponder').onchange = settingsChanged;
+  $('depth').oninput = $('time').oninput = $('daring').oninput = $('ponder').onchange = $('show-bar').onchange = settingsChanged;
   showSettings();
 
   // Don't use up the battery while the page is out of sight.
@@ -178,5 +180,9 @@ const play = (() => {
   return {
     enter() { active = true; board.setFlipped(false); board.player = player; draw(); },
     leave() { active = false; if (!thinking) thinker.pause(); },
+    pgn() {
+      const now = new Date(), date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('.');
+      return writeGame({ start: game.START, names, white: 'You', black: 'Engine', result: resigned ? '0-1' : resultOf(game), date }, game.START);
+    },
   };
 })();

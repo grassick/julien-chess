@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const engine = require('../engine.js')();
-const { readGame } = require('../notation.js');
+const { readGame, writeGame, resultOf } = require('../notation.js');
 
 const read = text => readGame(text, engine);
 
@@ -64,4 +64,26 @@ test('replays a real game to checkmate', () => {
     58. Rh5 Kb7 59. Rh7+ Kc8 60. Rg8#`);
   assert.equal(g.problem, ''); assert.equal(g.moves.length, 119);
   assert.equal(engine.status(), 'checkmate');
+});
+
+test('writes a game that it can read back', () => {
+  const text = moves => {
+    engine.setFen(engine.START);
+    const names = moves.map(m => { const name = engine.san(engine.fromUci(m)); engine.play(m); return name; });
+    return writeGame({ start: engine.START, names, white: 'Julien "J"', black: '', result: resultOf(engine), date: '2026.12.25' }, engine.START);
+  };
+  const mate = text(['f2f3', 'e7e5', 'g2g4', 'd8h4']);
+  assert.match(mate, /\[Date "2026\.12\.25"\]\n/); assert.match(mate, /\[White "Julien 'J'"\]/); assert.match(mate, /\[Result "0-1"\]\n\n1\. f3 e5 2\. g4 Qh4# 0-1\n$/);
+  assert.match(text(['e2e4']), /\n1\. e4 \*\n$/);
+  const dance = ['g1f3', 'g8f6', 'f3g1', 'f6g8'], long = Array(10).fill(dance).flat();
+  assert.match(text([...dance, ...dance]), /1\/2-1\/2\n$/);
+  assert.ok(text(long).split('\n').every(line => line.length < 80));
+  assert.deepEqual(read(text(long)).moves, long);
+});
+
+test('writes a game that starts from another position', () => {
+  const start = '4k3/8/8/8/8/8/4P3/4K3 b - - 0 7', text = writeGame({ start, names: ['Kd7', 'e4', 'Kd6'], white: '', black: '', result: '*' }, engine.START);
+  assert.match(text, /\n7\.\.\. Kd7 8\. e4 Kd6 \*\n$/);
+  const g = read(text);
+  assert.equal(g.start, start); assert.deepEqual(g.moves, ['e8d7', 'e2e4', 'd7d6']);
 });
