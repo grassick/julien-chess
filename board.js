@@ -44,6 +44,7 @@ function choosePromotion(white) {
  * The board asks its current `player` what is allowed:
  *   movesFrom(square)  the moves a piece there can make, as text such as "e2e4"
  *   onMove(text)       a move was made on the board
+ *   onClear()          a click on nothing, or with the right button (optional; returns whether that did something)
  * or, for setting up a position by hand:
  *   free: true, onTap(square), onDrop(from, to or null when dropped off the board)
  */
@@ -64,6 +65,7 @@ class Board {
     addEventListener('pointerup', e => this.release(e, false));
     addEventListener('pointercancel', e => this.release(e, true));
     el.addEventListener('keydown', e => this.key(e));
+    el.addEventListener('contextmenu', e => { if (this.player.onClear?.()) e.preventDefault(); });
   }
 
   build() {
@@ -81,11 +83,20 @@ class Board {
 
   setFlipped(flipped) { if (flipped !== this.flipped) { this.flipped = flipped; this.build(); } }
 
-  /** view: { pieceAt(square), last: "e2e4", check: square, arrow: "e2e4", badge: { square, kind, text } } */
-  show(view) { this.view = view; this.selected = null; this.cancelDrag(); this.draw(); }
+  /**
+   * view: { pieceAt(square), last: "e2e4", premove: "e2e4", check: square, arrow: "e2e4", badge: { square, kind, text } }
+   * With `keep`, you stay holding the piece you had picked up, if it is still there.
+   */
+  show(view, keep = false) {
+    const before = this.view, held = this.drag?.canDrag ? this.drag.from : this.selected;
+    this.view = view;
+    if (!keep || !held || view.pieceAt(held) !== before.pieceAt(held) || !this.player.movesFrom(held).length) { this.selected = null; this.cancelDrag(); }
+    this.draw();
+    if (this.drag?.ghost) this.squares[this.drag.from].classList.add('lifted');
+  }
 
   draw() {
-    const { pieceAt, last = '', check = '', arrow = '', badge = null } = this.view;
+    const { pieceAt, last = '', premove = '', check = '', arrow = '', badge = null } = this.view;
     const targets = this.selected && !this.player.free ? this.player.movesFrom(this.selected).map(m => m.slice(2, 4)) : [];
     const [leftFile, bottomRank] = this.flipped ? ['h', '8'] : ['a', '1'];
     for (const [name, el] of Object.entries(this.squares)) {
@@ -94,6 +105,7 @@ class Board {
       const mark = (cls, on) => el.classList.toggle(cls, !!on);
       mark('dark', (name.charCodeAt(0) + +name[1]) % 2 === 0);
       mark('last', last.slice(0, 2) === name || last.slice(2, 4) === name);
+      mark('premove', premove.slice(0, 2) === name || premove.slice(2, 4) === name);
       mark('selected', this.selected === name);
       mark('target', targets.includes(name));
       mark('occupied', has);
@@ -135,6 +147,7 @@ class Board {
     if (this.player.free) { this.player.onTap(name); return; }
     if (this.selected && this.selected !== name && this.player.movesFrom(this.selected).some(m => m.slice(2, 4) === name)) { this.tryMove(this.selected, name); return; }
     this.selected = this.squares[name].classList.contains('mine') && this.selected !== name ? name : null;
+    if (!this.selected) this.player.onClear?.();
     this.draw();
   }
 

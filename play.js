@@ -4,6 +4,7 @@
 const play = (() => {
   const TIMES = [0.2, 0.5, 1, 2, 5, 10, 30];   // seconds
   const NO_LIMIT = 9;                          // top of the depth slider: 1 to 8, then no limit
+  const PREMOVE_MS = 250;                      // you see the engine's move for this long before your pre-move
   const PONDER_MS = 60000;                     // longest it thinks during your turn
   // How far the trickster goes, in hundredths of a pawn: what giving up a piece
   // may cost, what all tricks in a game may cost together, and the worst
@@ -22,6 +23,7 @@ const play = (() => {
   let names = [];         // the same moves in chess notation, such as "e4"
   let captured = [];      // what each move captured ('' if nothing)
   let tricks = [];        // for each move, the trick it was (or null)
+  let premove = '';       // the move you chose while the engine was thinking
   let thinking = false, active = false, latest = null, failed = false, resigned = false;
 
   const tricky = () => document.querySelector('[name=style]:checked').value === 'trickster';
@@ -29,15 +31,15 @@ const play = (() => {
 
   const isOver = () => resigned || game.status() !== 'playing';
 
-  function draw() {
+  function draw(keep = false) {
     if (!active) return;
     board.show({
-      pieceAt: game.pieceAt, last: played.at(-1),
+      pieceAt: game.pieceAt, last: played.at(-1), premove,
       check: game.inCheck() ? game.kingSquare(game.turn()) : '',
-    });
+    }, keep);
     const over = isOver();
     document.body.classList.toggle('secret', tricky() && !over);
-    weird.show(over, played.length, draw);
+    weird.show(over, played.length, () => draw());
     showMoves(names, 'w', 1, { labels: tricks.map((t, i) => over && t ? { kind: 'trick', mark: '!?' } : weird.label(i)) });
     showTricks(over);
     showPlayers({ name: 'You' }, { name: 'Engine' }, takenBy(captured, 'w'));
@@ -53,7 +55,7 @@ const play = (() => {
     if (status !== 'playing') return ENDINGS[status];
     if (resigned) return 'You resigned. The engine wins.';
     if (failed) return 'The engine stopped working. Press Undo and try again.';
-    if (thinking) return 'Engine is thinking…';
+    if (thinking) return premove ? 'Engine is thinking… Your pre-move is ready.' : 'Engine is thinking…';
     return game.inCheck() ? 'You are in check!' : 'Your move.';
   }
 
@@ -94,9 +96,20 @@ const play = (() => {
       tricky: tricky() ? { allowance: Math.min(allowance, total - spent), floor, jokes: weird.plan(game, played, $('daring').value) } : null,
     }, {
       onInfo: r => { latest = r; if (active) showThinking(r); },
-      onDone: r => { thinking = false; weird.note(played.length, r.move, r.joke); record(r.move, r.trick); draw(); ponder(r.reply); },
+      onDone: r => { thinking = false; weird.note(played.length, r.move, r.joke); record(r.move, r.trick); afterEngine(); ponder(r.reply); },
       onFail: () => { thinking = false; failed = true; draw(); },
     });
+  }
+
+  /** Show the engine's move, and then play your pre-move if it is possible now. */
+  function afterEngine() {
+    if (!game.fromUci(premove)) premove = '';
+    draw(true);
+    if (premove) setTimeout(playPremove, PREMOVE_MS);
+  }
+
+  function playPremove() {
+    if (premove && !thinking && !isOver() && game.fromUci(premove)) player.onMove(premove);
   }
 
   /**
@@ -110,12 +123,23 @@ const play = (() => {
   }
 
   const player = {
-    movesFrom: square => thinking || failed || game.turn() !== 'w' || isOver() ? []
-      : game.legalMoves().map(game.uci).filter(m => m.startsWith(square)),
-    onMove(text) { record(text); askEngine(); draw(); },
+    movesFrom: square => failed || isOver() ? []
+      : thinking ? premovesFrom(game.pieceAt, square, game.getFen().split(' ')[2])
+        : game.legalMoves().map(game.uci).filter(m => m.startsWith(square)),
+    onMove(text) {
+      if (thinking) premove = text;
+      else { premove = ''; record(text); askEngine(); }
+      draw();
+    },
+    onClear() {
+      if (!premove) return false;
+      premove = '';
+      draw();
+      return true;
+    },
   };
 
-  function reset() { thinker.kill(); thinking = failed = false; latest = null; }
+  function reset() { thinker.kill(); thinking = failed = false; latest = null; premove = ''; }
 
   $('new').onclick = () => {
     reset();
@@ -179,7 +203,7 @@ const play = (() => {
 
   return {
     enter() { active = true; board.setFlipped(false); board.player = player; draw(); },
-    leave() { active = false; if (!thinking) thinker.pause(); },
+    leave() { active = false; premove = ''; if (!thinking) thinker.pause(); },
     pgn() {
       const now = new Date(), date = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('.');
       return writeGame({ start: game.START, names, white: 'You', black: 'Engine', result: resigned ? '0-1' : resultOf(game), date }, game.START);
