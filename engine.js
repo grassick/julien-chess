@@ -1250,8 +1250,9 @@ function createEngine() {
    *   allowance  the most that giving up a whole piece may cost, compared with the
    *              best move (giving up a pawn, or nothing, may cost a third of that)
    *   floor      never end up worse than this because of a trick
-   *   jokes      { moves: [{ move, fun }], allowance }: moves to prefer if no sacrifice
+   *   jokes      { moves: [{ move, fun }], allowance, floor }: moves to prefer if no sacrifice
    *              works, the funniest first, as long as they cost no more than `allowance`
+   *              (they can have a `floor` of their own)
    * If there is a good one, the answer has `trick`: what it offers (`offers` is ''
    * if it is not a sacrifice), how much worse it looks, and what it costs.
    * If it chose one of the jokes, it has `joke`: what that costs.
@@ -1262,7 +1263,8 @@ function createEngine() {
     const normal = result, normalNodes = nodes;
     if (Math.abs(normal.score) > MATE_BOUND) return report(started);  // checkmate is in sight
     // Tricks must not throw away a winning position either.
-    if (normal.score >= 200) floor = Math.max(floor, normal.score >> 1);
+    let jokeFloor = jokes?.floor ?? floor;
+    if (normal.score >= 200) { floor = Math.max(floor, normal.score >> 1); jokeFloor = Math.max(jokeFloor, normal.score >> 1); }
 
     nodes = 0; stopped = false; deadline = started + timeMs; nodeLimit = Infinity;
     // Which moves look bad at a glance?
@@ -1304,14 +1306,14 @@ function createEngine() {
       return null;
     };
     let trick = pick(tricks.filter(o => o.sacrifice && works(o)));
-    if (!trick && jokes && normal.score >= floor && normal.depth >= 6) {
+    if (!trick && jokes && normal.score >= jokeFloor && normal.depth >= 6) {
       // The funniest one that is good enough, and the best of those that are equally funny.
       const options = jokes.moves.map(j => ({ m: fromUci(j.move), fun: j.fun })).filter(o => o.m)
         .sort((a, b) => b.fun - a.fun || (b.m === normal.move) - (a.m === normal.move));
       let best = null;
       for (const o of options) {
         if (best && o.fun < best.fun) break;
-        const least = best ? best.score + 1 : Math.max(normal.score - jokes.allowance, floor);
+        const least = best ? best.score + 1 : Math.max(normal.score - jokes.allowance, jokeFloor);
         if (o.m === normal.move) { if (normal.score >= least) best = { ...o, score: normal.score, line: normal.line }; continue; }
         if (stopped || least > most) break;
         const found = tryMove(o, normal.depth, least - 1, most);

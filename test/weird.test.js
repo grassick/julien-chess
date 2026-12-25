@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const createEngine = require('../engine.js');
-const { THEMES, jokesFor, allowanceFor, star } = require('../weird.js');
+const { THEMES, chooseTheme, jokesFor, allowanceFor, star } = require('../weird.js');
 
 const theme = name => THEMES.find(t => t.name.includes(name));
 /** The jokes for Black after some moves, as { move: fun }. */
@@ -24,6 +24,14 @@ test('finds the moves that fit each theme', () => {
   assert.ok(!Object.keys(jokes('Baby', 'e2e4 f7f6 d2d4 a7a6 g1f3')).includes('b7b5'));
 });
 
+test('plays the theme you choose, or a surprise', () => {
+  assert.equal(chooseTheme('The Wandering King', '').name, 'The Wandering King');
+  assert.equal(chooseTheme('The Wandering King', 'The Wandering King').name, 'The Wandering King');  // twice in a row is fine
+  const surprises = THEMES.map((_, i) => chooseTheme('', 'Copycat', () => i / THEMES.length).name);
+  assert.ok(!surprises.includes('Copycat'));                                                         // but not as a surprise
+  assert.equal(new Set(surprises).size, THEMES.length - 1);
+});
+
 test('follows the busiest piece, until it is captured', () => {
   assert.equal(star('e2e4 b8c6 d2d4 e7e5 d4e5 c6e5'.split(' ')), 'e5');
   assert.equal(star('e2e4 b8c6 d2d4 c6e5 d4e5'.split(' ')), undefined);
@@ -41,6 +49,7 @@ test('spends more at the start, but never more than is left', () => {
   const at = (name, fun, moves, spent) => allowanceFor(theme(name), [{ move: '', fun }], Array(moves).fill(''), 3, spent);
   assert.deepEqual([at('Edge', 3, 1, 0), at('Edge', 1, 5, 0), at('Lava', 1, 5, 0), at('Lava', 1, 21, 0)], [100, 40, 100, 40]);
   assert.equal(at('Edge', 1, 21, 440), 10);
+  assert.equal(allowanceFor(theme('Edge'), [{ move: '', fun: 1 }], Array(21).fill(''), 3, 440, true), 80);  // bolder if you chose it
 });
 
 test('the engine plays a joke only if it is cheap enough', () => {

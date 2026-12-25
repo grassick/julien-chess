@@ -1,6 +1,7 @@
 /*
  * Weird moves: the trickster picks a secret joke for the game and sticks with it.
- * At the end, or whenever you ask, you get to guess what it is.
+ * At the end, or whenever you ask, you get to guess what it is. You can also choose
+ * the joke yourself, and then there is no secret.
  *
  * This only decides which moves fit the joke. The engine (see `jokes` in thinkTricky)
  * makes sure that they do not cost too much.
@@ -68,18 +69,28 @@ function jokesFor(theme, game, played, random = Math.random) {
 // How far it goes for each level of daring, in hundredths of a pawn: what a joke may
 // cost, what one may cost at the start, and what they may all cost together.
 const LEVELS = [null, [15, 40, 150], [25, 70, 300], [40, 100, 450], [60, 150, 700], [100, 250, 1200]];
+// If you chose the joke yourself, it need not be hard to notice: then it may cost this many
+// times as much, and it goes on until the engine's position is this bad (for each level).
+const BOLDER = 2, BOLDER_FLOOR = [null, -150, -200, -250, -350, -450];
 const START = 6;    // for how many moves the themes with `always` count as being at the start
 
-function allowanceFor(theme, jokes, played, daring, spent) {
-  const [usual, start, total] = LEVELS[daring], early = jokes[0]?.fun >= 3 || (theme.always && played.length < 2 * START);
+function allowanceFor(theme, jokes, played, daring, spent, chosen = false) {
+  const [usual, start, total] = LEVELS[daring].map(n => chosen ? n * BOLDER : n), early = jokes[0]?.fun >= 3 || (theme.always && played.length < 2 * START);
   return Math.min(early ? start : usual, total - spent);
+}
+
+/** The theme with this name, or a random one if there is none, but not the `last` one again. */
+function chooseTheme(name, last, random = Math.random) {
+  const choices = THEMES.filter(t => t.name !== last);
+  return THEMES.find(t => t.name === name) || choices[Math.floor(random() * choices.length)];
 }
 
 const weird = typeof document === 'undefined' ? null : (() => {
   const ENOUGH = 3;    // with fewer moves than this that fit, there is nothing to guess
   const GIVE_UP = '-';
-  const box = $('weird'), toggle = $('weird-on');
+  const box = $('weird'), toggle = $('weird-on'), menu = $('weird-theme');
   let theme = null, last = '';
+  let choice = '';     // what the menu said when the theme was chosen: '' for a surprise
   let asked = false;   // whether you want to know before the game is over
   let guess = '';      // the name of a theme, or GIVE_UP
   let isOut = false;   // whether the secret is out
@@ -90,7 +101,24 @@ const weird = typeof document === 'undefined' ? null : (() => {
 
   $('weird-setting').hidden = !WEIRD;
   try { toggle.checked = localStorage.getItem('julien-chess-weird') !== 'off'; } catch { /* storage is optional */ }
-  toggle.onchange = () => { try { localStorage.setItem('julien-chess-weird', toggle.checked ? 'on' : 'off'); } catch { /* same */ } };
+  menu.append(...THEMES.map(t => new Option(t.name)));
+  try { menu.value = localStorage.getItem('julien-chess-weird-theme') || ''; } catch { /* same */ }
+  if (menu.selectedIndex < 0) menu.value = '';  // a theme that no longer exists
+  toggle.onchange = menu.onchange = () => {
+    try {
+      localStorage.setItem('julien-chess-weird', toggle.checked ? 'on' : 'off');
+      localStorage.setItem('julien-chess-weird-theme', menu.value);
+    } catch { /* same */ }
+    showSetting();
+  };
+
+  function showSetting() {
+    const chosen = THEMES.find(t => t.name === menu.value);
+    menu.hidden = $('weird-hint').hidden = !toggle.checked;
+    $('weird-hint').textContent = (chosen ? `${chosen.joke[0].toUpperCase()}${chosen.joke.slice(1)}.` : 'Picks a secret joke for the whole game. Can you guess it?') +
+      (theme && menu.value !== choice ? ' Starts with your next game.' : '');
+  }
+  showSetting();
 
   return {
     reset() { theme = null; guess = ''; notes = []; asked = isOut = false; },
@@ -100,13 +128,13 @@ const weird = typeof document === 'undefined' ? null : (() => {
       notes.length = Math.min(notes.length, played.length);  // some moves may have been undone
       offered = [];
       if (!WEIRD || !toggle.checked) return null;
-      if (!theme) {
-        const choices = THEMES.filter(t => t.name !== last);
-        theme = choices[Math.floor(Math.random() * choices.length)];
+      if (!theme || (played.length < 2 && menu.value !== choice)) {  // you can still change it before its first move
+        choice = menu.value;
+        theme = chooseTheme(choice, last);
         last = theme.name;
       }
       offered = jokesFor(theme, game, played);
-      return { moves: offered, allowance: allowanceFor(theme, offered, played, daring, spent()) };
+      return { moves: offered, allowance: allowanceFor(theme, offered, played, daring, spent(), choice !== ''), floor: choice ? BOLDER_FLOOR[daring] : undefined };
     },
 
     /** Remember what the engine played as move number `i`. */
@@ -117,9 +145,10 @@ const weird = typeof document === 'undefined' ? null : (() => {
 
     /** When the game is over, or when you ask for it: let you guess, then tell. */
     show(over, count, redraw) {
+      showSetting();
       const mine = notes.slice(0, count).filter(Boolean), fitting = mine.filter(n => n.fits).length;
       box.hidden = !theme || !mine.length;
-      isOut = !box.hidden && (guess !== '' || (over && fitting < ENOUGH));
+      isOut = !box.hidden && (choice !== '' || guess !== '' || (over && fitting < ENOUGH));
       if (box.hidden) return;
       box.innerHTML = '';
       const bold = textContent => Object.assign(document.createElement('b'), { textContent });
@@ -141,9 +170,9 @@ const weird = typeof document === 'undefined' ? null : (() => {
       const cost = mine.reduce((sum, n) => sum + n.cost, 0);
       const chance = fitting ? `${fitting} of its ${mine.length} moves fit` : over ? 'None of its moves really fit' : 'None of its moves really fit yet';
       box.append(Object.assign(document.createElement('p'), { textContent:
-        `The secret joke is ${theme.name}: ${theme.joke}. ${chance}${cost >= 10 ? `, and it gave up about ${(cost / 100).toFixed(1)} pawns for it` : ''}.` }));
+        `The ${choice ? '' : 'secret '}joke is ${theme.name}: ${theme.joke}. ${chance}${cost >= 10 ? `, and it gave up about ${(cost / 100).toFixed(1)} pawns for it` : ''}.` }));
     },
   };
 })();
 
-if (typeof module !== 'undefined') module.exports = { THEMES, jokesFor, allowanceFor, star };
+if (typeof module !== 'undefined') module.exports = { THEMES, chooseTheme, jokesFor, allowanceFor, star };

@@ -120,6 +120,7 @@ body.secret[data-mode=play] .bar { visibility: hidden; }
 #tricks li { margin: .25rem 0; }
 .trick { background: #7446a8; }
 .joke { background: #1f6f8c; }
+#weird-theme { display: block; width: 100%; height: 2.2rem; margin: .35rem 0; }
 #weird { margin-top: .9rem; font-size: .92rem; }
 #weird button { display: block; width: 100%; margin-top: .35rem; padding: .4rem .6rem; text-align: left; }
 #weird p { margin: .3rem 0 0; }
