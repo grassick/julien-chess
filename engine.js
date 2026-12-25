@@ -2,7 +2,7 @@
  * The chess engine: the rules of chess, plus the "brain" that picks a move.
  *
  *   1. RULES       the board, making moves and taking them back, legal moves
- *   2. EVALUATION  gives a position a score, using points for the pieces
+ *   2. EVALUATION  gives a position a score, using a small neural network
  *   3. SEARCH      explores the tree of possible moves to find the best one
  *
  * Everything sits inside one function so the web page can run a copy of it in
@@ -70,6 +70,10 @@ function createEngine() {
   let searchStart = 0;                   // histLen where the search began: before it is the real game
   const hMove = new Int32Array(MAX_HISTORY), hCastling = new Uint8Array(MAX_HISTORY);
   const hEp = new Int16Array(MAX_HISTORY), hHalf = new Int32Array(MAX_HISTORY);
+  // For the neural network: whether its middle layer is worked out for a point in the
+  // history, and which pieces left or entered which squares (piece << 7 | square) to get
+  // there. Kind 0 = passed the turn, 1 = moved, 2 = captured, 3 = castled.
+  const fresh = new Uint8Array(MAX_HISTORY), changeKind = new Uint8Array(MAX_HISTORY), changes = new Int32Array(MAX_HISTORY * 4);
   const hKeyLo = new Int32Array(MAX_HISTORY), hKeyHi = new Int32Array(MAX_HISTORY);
 
   // Which castling rights survive when a piece moves from or to a square.
@@ -150,6 +154,12 @@ function createEngine() {
     const from = fromOf(m), to = toOf(m), cap = capOf(m), promo = promoOf(m), flag = flagOf(m);
     const us = side, up = us === WHITE ? N : S, isPawn = (board[from] & 7) === PAWN;
     saveHistory(m);
+    const j = histLen * 4, mover = board[from];
+    fresh[histLen] = 0;
+    changes[j] = mover << 7 | from; changes[j + 1] = (promo ? us << 3 | promo : mover) << 7 | to;
+    if (cap) { changeKind[histLen] = 2; changes[j + 2] = cap << 7 | (flag === EP ? to - up : to); }
+    else if (flag === CASTLE) { changeKind[histLen] = 3; changes[j + 2] = (us << 3 | ROOK) << 7 | (to > from ? from + 3 : from - 4); changes[j + 3] = (us << 3 | ROOK) << 7 | (to > from ? from + 1 : from - 1); }
+    else changeKind[histLen] = 1;
     if (epSq >= 0) { keyLo ^= zEpLo[epSq]; keyHi ^= zEpHi[epSq]; epSq = -1; }
     if (cap) remove(flag === EP ? to - up : to);
     slide(from, to);
@@ -192,6 +202,7 @@ function createEngine() {
   /** Pass the turn (only used as a trick inside the search). */
   function makeNull() {
     saveHistory(0);
+    fresh[histLen] = 0; changeKind[histLen] = 0;
     if (epSq >= 0) { keyLo ^= zEpLo[epSq]; keyHi ^= zEpHi[epSq]; epSq = -1; }
     halfmoves = 0;
     side ^= 1;
@@ -342,7 +353,7 @@ function createEngine() {
 
   function setFen(fen) {
     board.fill(0); count.fill(0); nonPawns.fill(0);
-    mg = eg = phase = keyLo = keyHi = histLen = 0;
+    mg = eg = phase = keyLo = keyHi = histLen = 0; fresh[0] = 0;
     const [placement, turn, rights = '-', ep = '-', half = '0', full = '1'] = fen.trim().split(/\s+/);
     placement.split('/').forEach((row, r) => {
       let file = 0;
@@ -429,9 +440,14 @@ function createEngine() {
   // ======================================================================
   // 2. EVALUATION
   //
-  // Scores are in hundredths of a pawn. Pieces are worth different amounts in
-  // the opening/middlegame (MG) and in the endgame (EG): we compute both and
-  // blend them by how many pieces are left.
+  // Scores are in hundredths of a pawn. They come from a neural network that
+  // learned from positions scored by Stockfish; its numbers are in network.js.
+  //
+  // Before it, there is the older hand-made score: points for the pieces, their
+  // squares and other things that matter. The engine still uses it when one side
+  // has only a king left. There, pieces are worth different amounts in the
+  // opening/middlegame (MG) and in the endgame (EG): we compute both and blend
+  // them by how many pieces are left.
   // ======================================================================
 
   // tools/tune.js adjusts all the numbers between these two marks, by learning
@@ -613,8 +629,79 @@ function createEngine() {
   const pawnGuard = new Int32Array(256);                      // squares attacked by pawns
   let guardStamp = 0;
 
+  // ----- The neural network -----
+  //
+  // It has 768 inputs that are on or off, one for every kind of piece on every
+  // square. They feed a middle layer of a few numbers, worked out twice: as White
+  // sees the board and as Black sees it. The output adds those up into a score,
+  // with different weights depending on how many pieces are left.
+  // A move only switches two to four inputs, so we update the middle layer of the
+  // position before it instead of starting over.
+  const NET = typeof NETWORK !== 'undefined' ? NETWORK : require('./network.js');
+  const HID = NET.hidden, netAll = new Int16Array(Uint8Array.from(atob(NET.weights), ch => ch.charCodeAt(0)).buffer);
+  const wIn = netAll.slice(0, 768 * HID), wBias = netAll.slice(768 * HID, 769 * HID), wOut = netAll.slice(769 * HID), bOut = Int32Array.from(NET.bias);
+  const acc = new Int16Array(MAX_HISTORY * 2 * HID);   // middle layer for each point in the history: White's view, then Black's
+  // Where a piece on a square starts in wIn, seen by White and by Black.
+  const inW = new Int32Array(16 * 128), inB = new Int32Array(16 * 128);
+  for (let c = 0; c < 2; c++) for (let t = 1; t <= 6; t++) for (let sq = 0; sq < 128; sq++) {
+    if (sq & 0x88) continue;
+    const s64 = (sq >> 4) * 8 + (sq & 7), i = (c << 3 | t) << 7 | sq;
+    inW[i] = (c * 384 + (t - 1) * 64 + s64) * HID; inB[i] = ((c ^ 1) * 384 + (t - 1) * 64 + (s64 ^ 56)) * HID;
+  }
+  /** Work out the middle layer from scratch. */
+  function refresh(h) {
+    const base = h * 2 * HID;
+    for (let i = 0; i < HID; i++) acc[base + i] = acc[base + HID + i] = wBias[i];
+    for (let c = 0; c < 2; c++) for (let k = c * 16, end = k + count[c]; k < end; k++) {
+      const sq = list[k], a = inW[board[sq] << 7 | sq], b = inB[board[sq] << 7 | sq];
+      for (let i = 0; i < HID; i++) { acc[base + i] += wIn[a + i]; acc[base + HID + i] += wIn[b + i]; }
+    }
+    fresh[h] = 1;
+  }
+  /** Work out the middle layer at point `h` in the history from the one before it. */
+  function advance(h) {
+    const dst = h * 2 * HID, src = dst - 2 * HID, j = h * 4, kind = changeKind[h];
+    for (let v = 0; v < 2; v++) {
+      const t = v ? inB : inW, s = src + v * HID, d = dst + v * HID;
+      if (kind === 0) { for (let i = 0; i < HID; i++) acc[d + i] = acc[s + i]; continue; }
+      const a = t[changes[j]], b = t[changes[j + 1]];
+      if (kind === 1) for (let i = 0; i < HID; i++) acc[d + i] = acc[s + i] - wIn[a + i] + wIn[b + i];
+      else {
+        const x = t[changes[j + 2]];
+        if (kind === 2) for (let i = 0; i < HID; i++) acc[d + i] = acc[s + i] - wIn[a + i] + wIn[b + i] - wIn[x + i];
+        else { const y = t[changes[j + 3]]; for (let i = 0; i < HID; i++) acc[d + i] = acc[s + i] - wIn[a + i] + wIn[b + i] - wIn[x + i] + wIn[y + i]; }
+      }
+    }
+    fresh[h] = 1;
+  }
+  function networkScore() {
+    let h = histLen;
+    while (h > 0 && !fresh[h] && histLen - h < 8) h--;
+    if (!fresh[h]) refresh(histLen); else while (h < histLen) advance(++h);
+    const base = histLen * 2 * HID, us = base + (side ? HID : 0), them = base + (side ? 0 : HID), o = (count[0] + count[1] - 1 >> 2) * 2 * HID;
+    let sum = 0;
+    for (let i = 0; i < HID; i++) {
+      let x = acc[us + i], y = acc[them + i];
+      x = x < 0 ? 0 : x > 255 ? 255 : x; y = y < 0 ? 0 : y > 255 ? 255 : y;
+      sum = sum + x * x * wOut[o + i] + y * y * wOut[o + HID + i] | 0;
+    }
+    // tools/train.py multiplied the weights by 255 and 64 to make them whole numbers.
+    return (sum / 255 + bOut[o / (2 * HID)]) / (255 * 64) / 0.0042 | 0;  // from winning chances to hundredths of a pawn
+  }
+
   /** Score for the side to move: positive means that side is better. */
   function evaluate() {
+    if (count[0] === 1 || count[1] === 1) return evaluateByHand();  // it knows how to chase a lone king
+    let score = networkScore();
+    // Without pawns, being up by just a knight or bishop is not enough to win.
+    const winner = (score > 0) === (side === WHITE) ? 0 : 1;
+    if (count[winner] - 1 === nonPawns[winner] && nonPawns[winner] <= nonPawns[winner ^ 1] + 1 && Math.abs(eg) < 400) score = score / 4 | 0;
+    score = Math.max(-25000, Math.min(25000, score));           // must not look like checkmate
+    return score * (200 - halfmoves) / 200 | 0;                 // drift towards a draw if nothing happens
+  }
+
+  /** The same, from the hand-made list of bonuses instead of the network. */
+  function evaluateByHand() {
     guardStamp++;
     const wFiles = pawnsOnFile[0], bFiles = pawnsOnFile[1], wRear = rearPawn[0], bRear = rearPawn[1];
     wFiles.fill(0); bFiles.fill(0); wRear.fill(7); bRear.fill(0);
@@ -1265,7 +1352,7 @@ function createEngine() {
   // For tools/tune.js: the weights, and the parts that make up a position's score.
   const tuning = {
     VALUE_MG, VALUE_EG, SQUARES_MG, SQUARES_EG, BONUSES, MG, EG,
-    parts() { evaluate(); return { mg: lastMg, eg: lastEg, scale: lastScale, phase: Math.min(phase, 24) }; },
+    parts() { evaluateByHand(); return { mg: lastMg, eg: lastEg, scale: lastScale, phase: Math.min(phase, 24) }; },
   };
 
   return {

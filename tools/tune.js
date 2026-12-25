@@ -1,5 +1,6 @@
 /*
- * Learns better numbers for the engine's scoring, from games made by selfplay.js.
+ * Learns better numbers for the engine's hand-made scoring, from games made by selfplay.js.
+ * (The engine now only uses that against a lone king: see train.py for the neural network.)
  *
  *   node tools/tune.js <data file> [--write] [--passes 60] [--pull 0.3]
  *

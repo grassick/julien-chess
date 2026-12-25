@@ -33,7 +33,7 @@ function workerMain() {
   }
 }
 
-const workerUrl = URL.createObjectURL(new Blob([`${createEngine}\n(${workerMain})();`], { type: 'text/javascript' }));
+const workerUrl = URL.createObjectURL(new Blob([`const NETWORK = ${JSON.stringify(NETWORK)};\n${createEngine}\n(${workerMain})();`], { type: 'text/javascript' }));
 
 class Thinker {
   constructor() { this.worker = null; this.id = 0; }

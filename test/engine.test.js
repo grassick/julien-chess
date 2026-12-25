@@ -55,6 +55,25 @@ test('never grabs a protected pawn with the queen, even at depth 1', () => {
   assert.notEqual(engine.think({ maxDepth: 1 }).move, 'd2d6');
 });
 
+test('the network keeps up with the moves', () => {
+  // Updating it move by move must give the same score as starting from the final position.
+  let seed = 7;
+  const random = n => (seed = seed * 48271 % 2147483647) % n;
+  for (let game = 0; game < 40; game++) {
+    engine.setFen(game % 2 ? engine.START : 'r3k2r/Pppp1ppp/1b3nbN/nP6/BBP1P3/q4N2/Pp1P2PP/R2Q1RK1 w kq - 0 1');
+    const moves = [], start = engine.getFen();
+    for (let i = 0; i < 100 && engine.status() === 'playing'; i++) {
+      const all = engine.legalMoves().map(engine.uci), m = all[random(all.length)];
+      engine.play(m); moves.push(m);
+      const score = engine.evaluate(), fen = engine.getFen();
+      if (i % 10) continue;
+      engine.setFen(fen);
+      assert.equal(engine.evaluate(), score, fen);
+      engine.setFen(start); moves.forEach(engine.play);
+    }
+  }
+});
+
 test('stops at the chosen depth', () => {
   engine.setFen(engine.START); engine.resetMemory();
   for (const d of [1, 2, 6]) assert.equal(engine.think({ timeMs: 60000, maxDepth: d }).depth, d);
@@ -148,8 +167,8 @@ test('the trickster', () => {
   assert.equal(legal.trick.offers, 'Q');
   assert.ok(legal.trick.cost <= 250 && legal.trick.looks >= 80);
   // With no sacrifice to be had, a move that only looks bad will do...
-  const quiet = tricky('rnbqr1k1/1p2bppp/2pp4/8/1B1Pn3/P3QN1P/2P2PP1/1R2KB1R b K - 1 15', { allowance: 100 });
-  assert.equal(quiet.move, 'e7g5');
+  const quiet = tricky('8/8/8/p2r2k1/P7/8/KP2Q3/3r4 w - - 27 88', { allowance: 100 });
+  assert.equal(quiet.move, 'a2a3');
   assert.equal(quiet.trick.offers, '');
   assert.ok(quiet.trick.cost <= 34 && quiet.trick.looks >= 80);
   // ...but not when almost any move works, or when it is an ordinary capture.

@@ -1,5 +1,5 @@
 /*
- * Makes training data for tune.js: the engine plays itself, and we save quiet
+ * Makes training data for label.js and tune.js: the engine plays itself, and we save quiet
  * positions along with the engine's score and who went on to win.
  *
  *   node tools/selfplay.js <output file> <minutes> [processes] [nodes per move]
